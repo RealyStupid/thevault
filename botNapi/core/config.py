@@ -20,7 +20,7 @@ class Configs(BaseSettings):
 
     # App
     ENVIRONMENT: str = "development"
-    DEBUG: bool = True
+    DEBUG: bool = False
     APP_NAME: str = "The Vault"
     APP_VERSION: str = "1.0.0"
 
