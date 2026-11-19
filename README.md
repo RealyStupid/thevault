@@ -1,7 +1,26 @@
 # The Vault
-A website Made to manage your cryptocurrency!
+A website and discord bot made to manage your cryptocurrency!
 
 ### Things you can do:
+- creating accounts/wallets
 - trade crypto with other users
+- tip each other through discord!
 - escrow
+- ensure security
+- allow discord mods to create giveaways
+- instant swapping! turning one crypto into another
+- status tracker, price alerts, and much more
+- a practice "paper trade" mode for people who want to test out the bot without losing any real money!
+- creating scheduled payments, spending, and loans!
+- API interface to allow the merchants to automate actions apon delivery and so on!
+
 and much more!
+
+### things we need to do rn:
+|tasks|description|status|
+|-|-|-|
+|hookup database|obviously we need to hook up a database for the bot|[X]|
+|make accounts|a way to create accounts on the website|[X]|
+|crypto core|a core component allowing the creation of wallets, sending, recieving, and so much more|[X]|
+|send/recieve| send and recieve money to the wallets|[X]|
+|tipping|Through discord itself, send crypto to users|[X]|
