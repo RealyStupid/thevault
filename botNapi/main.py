@@ -48,7 +48,7 @@ class MyBot(commands.Bot):
     async def setup_hook(self):
         await self.load_cogs_recursively()
 
-    async def load_cogs_recursively(self, root="cogs"):
+    async def load_cogs_recursively(self, root="bot/cogs"):
         botLogger.info("--------------- Begin Loading Cogs Recursively ---------------")
         root = root.replace("\\", "/")  # normalize path
 
