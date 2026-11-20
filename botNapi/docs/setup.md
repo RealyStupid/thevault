@@ -336,6 +336,43 @@ reservation may leave the transaction in `needs_review`; do not retry using a
 new key. Reconcile it against the wallet before taking further action. Disable
 broadcast again after testing.
 
+### Run a reconciliation
+
+Reconciliation is an administrator-only, read-only audit. It compares BTC
+account balance caches with ledger lines, credited deposit outputs with the
+Bitcoin Core wallet's receive history, withdrawal records with wallet sends,
+and Bitcoin Core's trusted wallet balance with customer liabilities. Each run
+is saved in `reconciliation_runs`; the check does not change balances, credit
+deposits, or reverse transactions.
+
+With an administrator bearer token:
+
+```bash
+curl -sS -X POST http://127.0.0.1:8000/api/crypto/reconciliation \
+  -H "Authorization: Bearer $ADMIN_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"asset":"BTC"}' | jq
+
+curl -sS 'http://127.0.0.1:8000/api/crypto/reconciliation?asset=BTC&limit=20' \
+  -H "Authorization: Bearer $ADMIN_TOKEN" | jq
+```
+
+Inspect `status`, `coverage_surplus`, and every item in `issues`. Issue codes
+identify cases such as a confirmed deposit not credited, a withdrawal needing
+review, an untracked wallet spend, a balance-cache mismatch, or an unbooked
+miner fee. `pending_deposits` counts recognized deposits below the configured
+confirmation threshold. `coverage_surplus` uses Bitcoin Core's trusted wallet
+balance, excluding untrusted pending and immature funds. A negative value is a
+critical wallet shortfall; a positive value is not proof that all funds are
+properly accounted for. Keep the Bitcoin Core wallet dedicated to this
+application.
+
+This is an operator-triggered point-in-time check, not a scheduler or automatic
+repair workflow. Run it regularly and after ambiguous withdrawals. It depends
+on the configured wallet retaining the relevant transaction history and does
+not resolve chain reorganizations, restore missing history, or replace
+independent node monitoring and custody controls.
+
 ## 10. Creating the first administrator
 
 Public registration always creates a regular user. `POST /api/users` is
@@ -361,8 +398,9 @@ The current application is **not ready to custody real customer mainnet
 funds**. In particular, the repository does not yet provide:
 
 - a background deposit watcher or robust chain reorganization/reversal flow;
-- independent reconciliation between node wallet balances and ledger
-  liabilities;
+- scheduled reconciliation, automatic discrepancy remediation, or
+  reorganization recovery (an administrator-triggered read-only reconciliation
+  endpoint is available);
 - withdrawal approval, velocity limits, fee accounting, or a mature recovery
   process;
 - robust handling for every ambiguous broadcast/network outcome;
@@ -466,9 +504,10 @@ address across networks.
    state without logging secrets. In production, the built-in interactive API
    docs/OpenAPI routes are disabled by the application configuration.
 7. Leave withdrawal broadcasting disabled until the security, fee,
-   reconciliation, alerting, and approval controls are implemented and
-   exercised in testnet. Turning it on permits the current API path to call
-   `sendtoaddress`; it is not a complete custody policy.
+   scheduled-reconciliation, alerting, and approval controls are implemented
+   and exercised in testnet. The current reconciliation endpoint is manual,
+   read-only, and not a complete custody policy. Turning broadcasting on
+   permits the current API path to call `sendtoaddress`.
 8. Provision the initial administrator through a documented, audited
    operator-only procedure. Public signup cannot grant admin privileges.
 
@@ -487,8 +526,8 @@ in this repository. Do not run debug/reload mode in production.
 - [ ] The mainnet wallet is dedicated, secured, backed up, and monitored.
 - [ ] Signup/admin bootstrap, authorization, rate limits, and account ownership
   have been reviewed.
-- [ ] Chain deposits, duplicates, confirmations, reorg behavior, and ledger
-  reconciliation have been tested.
+- [ ] Chain deposits, duplicates, confirmations, reorg behavior, and the
+  administrator-triggered reconciliation report have been tested.
 - [ ] Withdrawals have approval/limits, fee treatment, idempotency/retry
   handling, signer controls, alerting, and recovery runbooks.
 - [ ] Mainnet withdrawals remain disabled until a separate custody review

@@ -2,12 +2,13 @@
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.config import get_config
 from core.crypto.manager import CryptoManager
+from core.crypto.reconciliation import ReconciliationReport
 from core.crypto.exceptions import (
     AccountNotFoundError,
     BitcoinBackendError,
@@ -16,20 +17,72 @@ from core.crypto.exceptions import (
     UnsupportedAssetError,
 )
 from core.database import get_db
-from core.security import get_current_user
-from models import Accounts, TransactionLines, Transactions, Users
+from core.security import get_current_admin, get_current_user
+from models import (
+    Accounts,
+    ReconciliationRuns,
+    TransactionLines,
+    Transactions,
+    Users,
+)
 from schema import (
     CryptoOperation,
     DepositAddressRequest,
     DepositAddressResponse,
     DepositSyncResponse,
     InternalTransferRequest,
+    ReconciliationRequest,
     TransactionResponse,
     WithdrawalRequest,
 )
 
 
 router = APIRouter(prefix="/api/crypto", tags=["Crypto"])
+
+
+@router.post(
+    "/reconciliation",
+    response_model=ReconciliationReport,
+    status_code=status.HTTP_201_CREATED,
+)
+async def run_reconciliation(
+    request: ReconciliationRequest,
+    session: AsyncSession = Depends(get_db),
+    current_admin: Users = Depends(get_current_admin),
+) -> ReconciliationReport:
+    """Run and persist a read-only reconciliation for the selected asset."""
+    try:
+        return await CryptoManager(session).reconcile(
+            request.asset,
+            current_admin.id,
+        )
+    except UnsupportedAssetError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except BitcoinBackendError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@router.get(
+    "/reconciliation",
+    response_model=list[ReconciliationReport],
+)
+async def list_reconciliation_runs(
+    asset: str | None = None,
+    limit: int = Query(default=20, ge=1, le=100),
+    session: AsyncSession = Depends(get_db),
+    current_admin: Users = Depends(get_current_admin),
+) -> list[ReconciliationReport]:
+    """Return recent saved reconciliation reports to an administrator."""
+    query = select(ReconciliationRuns).order_by(
+        ReconciliationRuns.created_at.desc()
+    )
+    if asset is not None:
+        query = query.where(ReconciliationRuns.asset == asset.upper())
+    result = await session.execute(query.limit(limit))
+    return [
+        ReconciliationReport.model_validate(run.report)
+        for run in result.scalars().all()
+    ]
 
 
 def _transaction_response(record: Transactions) -> TransactionResponse:

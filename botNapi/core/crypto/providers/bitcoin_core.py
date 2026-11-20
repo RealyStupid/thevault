@@ -1,6 +1,7 @@
 """Bitcoin Core wallet RPC adapter for address, deposit, and withdrawal actions."""
 
 import asyncio
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from urllib.parse import quote
 
@@ -135,6 +136,33 @@ class BitcoinCoreAdapter:
             if len(page) < page_size:
                 return entries
             skip += page_size
+
+    async def get_balance_summary(self) -> dict[str, Decimal]:
+        """Read confirmed, unconfirmed, and immature BTC wallet balances."""
+        await self.verify_network()
+        result = await self.call("getbalances")
+        if not isinstance(result, dict) or not isinstance(result.get("mine"), dict):
+            raise BitcoinBackendError("Bitcoin Core returned invalid wallet balances")
+        mine = result["mine"]
+        balances: dict[str, Decimal] = {}
+        for key in ("trusted", "untrusted_pending", "immature"):
+            value = mine.get(key)
+            if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+                raise BitcoinBackendError(
+                    f"Bitcoin Core returned an invalid '{key}' wallet balance"
+                )
+            try:
+                amount = Decimal(str(value))
+            except InvalidOperation as exc:
+                raise BitcoinBackendError(
+                    f"Bitcoin Core returned an invalid '{key}' wallet balance"
+                ) from exc
+            if not amount.is_finite() or amount < 0:
+                raise BitcoinBackendError(
+                    f"Bitcoin Core returned an invalid '{key}' wallet balance"
+                )
+            balances[key] = amount
+        return balances
 
     async def send_to_address(self, address: str, amount_btc: float) -> str:
         """Broadcast a withdrawal through the wallet only when explicitly enabled."""

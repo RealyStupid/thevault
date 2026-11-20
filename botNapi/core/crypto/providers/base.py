@@ -4,6 +4,8 @@ from decimal import Decimal
 from typing import TYPE_CHECKING, Protocol
 from uuid import UUID
 
+from core.crypto.reconciliation import ReconciliationReport
+
 if TYPE_CHECKING:
     from models import Accounts, CryptoAddresses, Transactions
 
@@ -42,6 +44,10 @@ class AssetManager(Protocol):
         """Submit a reserved withdrawal to the asset's chain provider."""
         ...
 
+    async def reconcile(self, initiated_by_user_id: UUID) -> ReconciliationReport:
+        """Compare provider state with persisted accounting records."""
+        ...
+
 
 class ChainAdapter(Protocol):
     """Operations an asset manager may delegate to a chain provider."""
@@ -56,6 +62,10 @@ class ChainAdapter(Protocol):
 
     async def list_transactions(self) -> list[dict[str, object]]:
         """Return wallet transaction entries used to discover deposits."""
+        ...
+
+    async def get_balance_summary(self) -> dict[str, Decimal]:
+        """Return confirmed, pending, and immature wallet balances."""
         ...
 
     async def send_to_address(self, address: str, amount: float) -> str:

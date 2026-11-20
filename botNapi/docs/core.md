@@ -20,6 +20,7 @@ ledger rules plus the current Bitcoin implementation.
 | `core/crypto/service/ledger_service.py` | Balanced-ledger validation, account locking, balance cache updates, and transaction row creation. | [crypto.md](./crypto.md) |
 | `core/crypto/manager.py` | Asset-manager registry, account ownership lookup, and ledger-only internal transfers. | [crypto.md](./crypto.md) |
 | `core/crypto/bitcoin.py` | Bitcoin deposit-address, confirmed-deposit, and withdrawal orchestration. | [crypto.md](./crypto.md) |
+| `core/crypto/reconciliation.py` | Snapshot types, report schema, and read-only Bitcoin wallet/ledger discrepancy checks. | [crypto.md](./crypto.md) |
 | `core/crypto/providers/__init__.py` | Package marker for chain-provider adapters. | [crypto.md](./crypto.md) |
 | `core/crypto/providers/base.py` | Structural `AssetManager` and `ChainAdapter` protocols. | [crypto.md](./crypto.md) |
 | `core/crypto/providers/bitcoin_core.py` | Bitcoin Core wallet JSON-RPC adapter and active-network guard. | [crypto.md](./crypto.md) |
@@ -68,6 +69,9 @@ survives an RPC failure or timeout.
   account configuration, and any needed migrations.
 - The Bitcoin adapter calls Bitcoin Core. Private keys remain with that wallet;
   withdrawal broadcast is disabled by default.
+- Administrator-triggered reconciliation reports compare wallet history,
+  cached balances, journal lines, and customer liabilities; reports are saved
+  for later review and do not repair ledger data.
 - Core modules do not serve HTTP themselves. Route schemas and endpoint
   behavior live in `schema/` and `api/router/`.
 

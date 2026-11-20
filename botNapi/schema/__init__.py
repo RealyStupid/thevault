@@ -157,3 +157,14 @@ class DepositSyncResponse(BaseModel):
 
     credited: int
     transactions: list[TransactionResponse]
+
+
+class ReconciliationRequest(BaseModel):
+    """Asset whose current provider and ledger state should be audited."""
+
+    asset: str = Field(
+        default="BTC",
+        min_length=2,
+        max_length=16,
+        pattern=r"^[A-Z0-9]+$",
+    )

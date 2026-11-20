@@ -12,6 +12,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    JSON,
     Numeric,
     String,
     Text,
@@ -210,3 +211,28 @@ class TransactionLines(Base):
 
     transaction: Mapped["Transactions"] = relationship(back_populates="lines")
     account: Mapped["Accounts"] = relationship(back_populates="lines")
+
+
+class ReconciliationRuns(Base):
+    """Persist an operator-triggered, read-only asset reconciliation report."""
+
+    __tablename__ = "reconciliation_runs"
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    asset: Mapped[str] = mapped_column(String(16), nullable=False)
+    network: Mapped[str] = mapped_column(String(32), nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False)
+    initiated_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    report: Mapped[dict[str, object]] = mapped_column(JSON, nullable=False)
+    created_at: Mapped[datetime] = now_col()
+
+    __table_args__ = (
+        Index(
+            "ix_reconciliation_runs_asset_network_created_at",
+            "asset",
+            "network",
+            "created_at",
+        ),
+    )

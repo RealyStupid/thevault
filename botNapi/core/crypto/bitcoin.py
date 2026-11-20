@@ -3,7 +3,7 @@
 from decimal import Decimal
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.config import Configs, get_config
@@ -14,9 +14,22 @@ from core.crypto.exceptions import (
 from core.crypto.ledger import create_transaction
 from core.crypto.providers.base import ChainAdapter
 from core.crypto.providers.bitcoin_core import BitcoinCoreAdapter
+from core.crypto.reconciliation import (
+    LedgerAccountSnapshot,
+    LedgerChainTransaction,
+    ReconciliationReport,
+    build_bitcoin_reconciliation_report,
+)
 from core.crypto.schema import LedgerLine, LedgerTransaction
 from core.crypto.service.ledger_service import LedgerService
-from models import Accounts, CryptoAddresses, TransactionTypeEnum, Transactions
+from models import (
+    Accounts,
+    CryptoAddresses,
+    ReconciliationRuns,
+    TransactionLines,
+    TransactionTypeEnum,
+    Transactions,
+)
 
 
 _SATOSHI = Decimal("0.00000001")
@@ -196,3 +209,150 @@ class BitcoinManager:
         record.status = "broadcast"
         await self.session.commit()
         return record
+
+    async def reconcile(self, initiated_by_user_id: UUID) -> ReconciliationReport:
+        """Compare wallet activity, customer liabilities, and cached ledger balances."""
+        wallet_entries = await self.adapter.list_transactions()
+        wallet_balances = await self.adapter.get_balance_summary()
+
+        account_result = await self.session.execute(
+            select(Accounts).where(
+                Accounts.asset == "BTC",
+                Accounts.network == self.config.BITCOIN_NETWORK,
+            )
+        )
+        account_rows = list(account_result.scalars().all())
+        account_ids = {account.id for account in account_rows}
+        line_result = await self.session.execute(
+            select(
+                TransactionLines.account_id,
+                func.coalesce(func.sum(TransactionLines.amount), 0),
+            )
+            .where(TransactionLines.account_id.in_(account_ids))
+            .group_by(TransactionLines.account_id)
+        )
+        ledger_balances = {
+            account_id: Decimal(str(amount))
+            for account_id, amount in line_result.all()
+        }
+        transaction_totals_result = await self.session.execute(
+            select(
+                Transactions.id,
+                func.coalesce(func.sum(TransactionLines.amount), 0),
+                func.count(TransactionLines.id),
+            )
+            .select_from(Transactions)
+            .outerjoin(
+                TransactionLines,
+                TransactionLines.transaction_id == Transactions.id,
+            )
+            .where(
+                Transactions.asset == "BTC",
+                Transactions.network == self.config.BITCOIN_NETWORK,
+            )
+            .group_by(Transactions.id)
+        )
+        transaction_totals: dict[UUID, Decimal] = {}
+        transaction_line_counts: dict[UUID, int] = {}
+        for transaction_id, amount, line_count in transaction_totals_result.all():
+            transaction_totals[transaction_id] = Decimal(str(amount))
+            transaction_line_counts[transaction_id] = line_count
+        account_snapshots = [
+            LedgerAccountSnapshot(
+                account_id=account.id,
+                is_system=account.is_system,
+                cached_balance=account.balance_cache or Decimal("0"),
+                ledger_balance=ledger_balances.get(account.id, Decimal("0")),
+            )
+            for account in account_rows
+        ]
+
+        address_result = await self.session.execute(
+            select(CryptoAddresses).where(
+                CryptoAddresses.asset == "BTC",
+                CryptoAddresses.network == self.config.BITCOIN_NETWORK,
+                CryptoAddresses.account_id.is_not(None),
+            )
+        )
+        deposit_addresses = {
+            address.address: address.account_id
+            for address in address_result.scalars().all()
+            if address.account_id is not None
+        }
+
+        transaction_result = await self.session.execute(
+            select(Transactions, TransactionLines.amount, Accounts.is_system)
+            .outerjoin(
+                TransactionLines,
+                TransactionLines.transaction_id == Transactions.id,
+            )
+            .outerjoin(Accounts, Accounts.id == TransactionLines.account_id)
+            .where(
+                Transactions.asset == "BTC",
+                Transactions.network == self.config.BITCOIN_NETWORK,
+                Transactions.tx_type.in_(
+                    (
+                        TransactionTypeEnum.DEPOSIT.value,
+                        TransactionTypeEnum.WITHDRAWAL.value,
+                    )
+                ),
+            )
+        )
+        transaction_rows: dict[UUID, Transactions] = {}
+        transaction_amounts: dict[UUID, Decimal] = {}
+        for transaction, line_amount, is_system in transaction_result.all():
+            transaction_rows[transaction.id] = transaction
+            transaction_amounts.setdefault(transaction.id, Decimal("0"))
+            if line_amount is None or is_system is None:
+                continue
+            amount = Decimal(str(line_amount))
+            if is_system:
+                continue
+            if transaction.tx_type == TransactionTypeEnum.DEPOSIT.value and amount > 0:
+                transaction_amounts[transaction.id] = (
+                    transaction_amounts.get(transaction.id, Decimal("0")) + amount
+                )
+            elif (
+                transaction.tx_type == TransactionTypeEnum.WITHDRAWAL.value
+                and amount < 0
+            ):
+                transaction_amounts[transaction.id] = (
+                    transaction_amounts.get(transaction.id, Decimal("0")) + abs(amount)
+                )
+
+        ledger_transactions = [
+            LedgerChainTransaction(
+                transaction_id=transaction.id,
+                tx_type=transaction.tx_type,
+                status=transaction.status,
+                blockchain_tx_hash=transaction.blockchain_tx_hash,
+                output_index=transaction.output_index,
+                amount=transaction_amounts.get(transaction.id, Decimal("0")),
+            )
+            for transaction in transaction_rows.values()
+        ]
+        report = build_bitcoin_reconciliation_report(
+            network=self.config.BITCOIN_NETWORK,
+            minimum_confirmations=self.config.BITCOIN_MIN_CONFIRMATIONS,
+            accounts=account_snapshots,
+            deposit_addresses=deposit_addresses,
+            ledger_transactions=ledger_transactions,
+            ledger_transaction_totals=transaction_totals,
+            ledger_transaction_line_counts=transaction_line_counts,
+            wallet_entries=wallet_entries,
+            wallet_balances=wallet_balances,
+        )
+
+        run = ReconciliationRuns(
+            asset="BTC",
+            network=self.config.BITCOIN_NETWORK,
+            status=report.status,
+            initiated_by_user_id=initiated_by_user_id,
+            report={},
+        )
+        self.session.add(run)
+        await self.session.flush()
+        report.run_id = run.id
+        run.report = report.model_dump(mode="json")
+        await self.session.flush()
+        return report

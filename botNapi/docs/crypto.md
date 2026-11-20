@@ -102,6 +102,8 @@ registry and shared internal-payment router:
 - `internal_transfer(source, destination, amount)` requires the same asset and
   network and customer accounts, then creates a balanced pair of ledger lines.
   It does not call a chain provider.
+- `reconcile(asset, initiated_by_user_id)` delegates an operator-triggered
+  reconciliation to the selected asset manager.
 
 Applications can inject a mapping of asset codes to manager factories. A new
 asset still needs its own `AssetManager` implementation and chain-specific
@@ -112,9 +114,11 @@ validation/accounting rules.
 Defines structural `Protocol` interfaces:
 
 - `AssetManager` describes per-asset behavior: validate a destination, create
-  addresses, sync confirmed deposits, stage withdrawals, and broadcast them.
+  addresses, sync confirmed deposits, stage withdrawals, broadcast them, and
+  reconcile provider state with the ledger.
 - `ChainAdapter` describes lower-level provider behavior: create addresses,
-  validate destinations, list wallet transactions, and broadcast.
+  validate destinations, list wallet transactions, report wallet balances, and
+  broadcast.
 
 Protocols are not concrete services and make no network calls. Implementations
 are checked structurally by Python type tooling rather than by inheriting a
@@ -132,7 +136,7 @@ wallet-scoped JSON-RPC endpoint:
 - Calls `getblockchaininfo` before wallet operations and refuses a node whose
   reported chain does not match `BITCOIN_NETWORK`.
 - Uses `getnewaddress` with `bech32`, `validateaddress`, paginated
-  `listtransactions`, and `sendtoaddress`.
+  `listtransactions`, `getbalances`, and `sendtoaddress`.
 - Requires `BITCOIN_BROADCAST_ENABLED=true` before `sendtoaddress`.
 
 The adapter does not store or receive private keys; Bitcoin Core controls
@@ -161,6 +165,10 @@ ledger:
 - Marks a successful broadcast with its returned txid. If the RPC raises
   `BitcoinBackendError`, marks the intent `needs_review` and keeps the reserved
   funds for reconciliation.
+- `reconcile(initiated_by_user_id)` fetches wallet activity/balances, compares
+  customer account caches to their journal lines, checks known deposit
+  outpoints and withdrawals against wallet history, compares wallet BTC with
+  customer liabilities, and persists the report without changing balances.
 
 Deposit scanning is explicit/on-demand; this package does not run a background
 block watcher or webhook processor. The wallet transaction list is the current
@@ -171,9 +179,33 @@ requests can still race and one may surface a database uniqueness error.
 The current withdrawal implementation passes BTC as a Python `float` to
 Bitcoin Core RPC, while the ledger retains `Decimal`. It does not separately
 account for miner fees, use an approval workflow, or resolve ambiguous RPC
-timeouts automatically. These are important production follow-ups; keep
+timeouts automatically. Reconciliation is a manual, point-in-time check; it
+does not schedule itself, repair discrepancies, or reverse deposits after a
+chain reorganization. These are important production follow-ups; keep
 broadcast disabled until an operational policy and reconciliation process are
 ready.
+
+### Reconciliation reports
+
+`core/crypto/reconciliation.py` defines the account and transaction snapshots,
+report/issue types, and the read-only BTC comparison logic. Every completed run
+is persisted in `ReconciliationRuns` with its administrator, status, timestamp,
+and JSON report. Critical discrepancies include cached balance differences,
+unbalanced journal transactions, negative customer balances, confirmed
+deposits not credited, credited deposits absent from wallet history,
+unresolved withdrawals, wallet sends with no matching ledger withdrawal, and
+trusted wallet BTC below customer liabilities. Miner fees not represented in
+the ledger are reported as warnings.
+
+`POST /api/crypto/reconciliation` runs a check, and
+`GET /api/crypto/reconciliation` lists recent saved reports. Both routes require
+administrator authentication. Reports include trusted, unconfirmed, and
+immature wallet balances; `coverage_surplus` is the trusted BTC wallet balance
+less customer ledger liabilities. Untrusted pending and immature funds are
+excluded from this conservative coverage comparison. A positive surplus is not
+proof of correct accounting: operational reserves, unrelated wallet funds,
+fee accounting, and wallet history completeness must be considered separately.
+Reconciliation never credits deposits or changes transaction status.
 
 ## Persistent data model
 
@@ -184,6 +216,7 @@ The manager uses SQLAlchemy models in `models`:
 - `Transactions`: type, asset/network, status, chain hash/output index,
   idempotency key, destination, and timestamp.
 - `TransactionLines`: signed account balance changes.
+- `ReconciliationRuns`: persisted reports from administrative asset checks.
 
 The Alembic revision
 `alembic/versions/91d2a4c7e6bf_generalize_crypto_accounts_and_ledger.py`
@@ -205,6 +238,8 @@ routes use bearer authentication.
 | `POST /api/crypto/transfers` | Transfer between customer accounts using only ledger lines. |
 | `POST /api/crypto/withdrawals` | Reserve BTC, then broadcast if enabled; requires `Idempotency-Key`. |
 | `GET /api/crypto/transactions/{transaction_id}` | Read a transaction involving one of the caller's accounts. |
+| `POST /api/crypto/reconciliation` | Administrator-only, read-only BTC wallet/ledger reconciliation; persists its report. |
+| `GET /api/crypto/reconciliation` | Administrator-only list of recent persisted reports; accepts `asset` and `limit`. |
 
 The generic operation body uses an `operation` discriminator. Its payloads are
 documented by `DepositAddressOperation`, `DepositSyncOperation`,

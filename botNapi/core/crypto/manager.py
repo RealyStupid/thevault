@@ -1,4 +1,4 @@
-"""Asset-manager registry and the shared internal-transfer router."""
+"""Asset-manager registry and shared crypto-operation router."""
 
 from collections.abc import Callable, Mapping
 from decimal import Decimal
@@ -15,6 +15,7 @@ from core.crypto.exceptions import (
 )
 from core.crypto.ledger import create_transaction
 from core.crypto.providers.base import AssetManager
+from core.crypto.reconciliation import ReconciliationReport
 from core.crypto.schema import LedgerLine, LedgerTransaction
 from models import Accounts, TransactionTypeEnum, Transactions
 
@@ -28,7 +29,7 @@ def _bitcoin_manager(session: AsyncSession, config: Configs) -> AssetManager:
 
 
 class CryptoManager:
-    """Resolve asset codes to implementations while keeping transfers generic."""
+    """Resolve assets for chain operations, transfers, and reconciliation."""
 
     def __init__(
         self,
@@ -84,3 +85,11 @@ class CryptoManager:
             asset=source.asset,
             network=source.network,
         )
+
+    async def reconcile(
+        self,
+        asset: str,
+        initiated_by_user_id: UUID,
+    ) -> ReconciliationReport:
+        """Run the selected asset manager's read-only reconciliation checks."""
+        return await self.for_asset(asset).reconcile(initiated_by_user_id)
