@@ -1,78 +1,72 @@
-# `core/config.py` — Application Settings
+# `core/config.py` — Application settings
 
-This module defines the API's Pydantic settings model and a cached function for
-obtaining it. The settings object is used by database setup, authentication,
-logging, CORS, and application startup. See [database.md](./database.md),
-[security.md](./security.md), and [logging.md](./logging.md) for those
-consumers.
+`Configs` is the application's Pydantic Settings model. `get_config()` is the
+cached accessor used by core services, API logging, and application startup.
+Configuration is read when `Configs` is constructed, so set environment
+variables before starting the process.
 
-## Public API
+## Loading and caching
 
-### `Settings`
+- `SettingsConfigDict(env_file=".env", extra="ignore")` loads dotenv values
+  from the process's working-directory context and ignores unrecognized keys.
+- Environment variables override the `.env` file and declared defaults.
+- `get_config()` uses `functools.lru_cache`; a process normally reuses one
+  settings instance. Later environment changes do not reload it.
+- Tests that change environment values can call `get_config.cache_clear()`
+  before requesting a fresh configuration. Module-level objects created
+  earlier may still hold the previous settings instance.
+- Invalid typed values fail model construction; there is no silent fallback
+  for declared setting values.
 
-`Settings` subclasses `pydantic_settings.BaseSettings`. Creating a `Settings`
-instance reads recognized values from the process environment and the `.env`
-file, then validates/converts them according to their declared Pydantic types.
-The model configuration is:
+## Settings reference
 
-- `env_file=".env"`: searches for `.env` according to the process's working
-  directory/configuration context; it is not anchored by this module to the
-  directory containing `config.py`.
-- `extra="ignore"`: unknown `.env` settings are ignored rather than rejected.
-- Declared defaults are used when no override is provided.
-
-Current fields and defaults:
-### Discord Specific:
-| Field | Default | Intended role |
+| Name | Default | Purpose |
 |---|---|---|
 | `BOT_TOKEN` | `NO TOKEN HERE` | Discord bot token. |
-| `APP_ID` | `NO APP ID HERE` | Application ID for the bot itself. |
-
-### Website Specific:
-| Field | Default | Intended role |
-|---|---|---|
-| `DATABASE_URL` | `******localhost:5432/database` | SQLAlchemy async database URL. The actual example in `api/.env.example` is the configuration reference for local development. |
-| `SECRET_KEY` | `insecure-dev-secret-change-me` | Signs and verifies JWT access tokens. Replace with a strong secret outside local development. |
-| `ALGORITHM` | `HS256` | JWT signing algorithm supplied to `python-jose`. |
+| `APP_ID` | `123456` | Discord application ID. |
+| `DATABASE_URL` | local PostgreSQL URL | SQLAlchemy async-engine URL. Replace it for the target environment. |
+| `SECRET_KEY` | `insecure-dev-secret-change-me` | Signs and verifies access JWTs. Unsafe outside development. |
+| `ALGORITHM` | `HS256` | JWT algorithm passed to `python-jose`. |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | `30` | Default access-token lifetime. |
-| `REFRESH_TOKEN_EXPIRE_DAYS` | `30` | Reserved configuration value; the current security module does not implement refresh-token creation or validation. |
-| `ENVIRONMENT` | `development` | Application environment label; startup uses it to choose development/production behavior. |
-| `DEBUG` | `True` | Enables diagnostic behavior and debug-level logging in the application. |
-| `APP_NAME` | `Application API` | Application/logger name and API title. |
-| `APP_VERSION` | `0.0.1` | API version metadata. |
-| `ALLOWED_ORIGINS` | `http://localhost:3000` | CORS origins, as comma-separated text or intended JSON-array text. |
+| `REFRESH_TOKEN_EXPIRE_DAYS` | `30` | Reserved; refresh-token flows are not implemented. |
+| `ENVIRONMENT` | `development` | Environment label used for docs URLs, logging, and other startup behavior. |
+| `DEBUG` | `false` | Enables diagnostic route logging and debug-level logging. |
+| `APP_NAME` | `The Vault` | Application title and prefix for API/bot logger names. |
+| `APP_VERSION` | `1.0.0` | FastAPI metadata and health response version. |
+| `BITCOIN_NETWORK` | `testnet` | Active Bitcoin network: `testnet`, `mainnet`, `signet`, or `regtest`. |
+| `BITCOIN_RPC_URL` | `http://127.0.0.1:8332` | Bitcoin Core RPC base URL. |
+| `BITCOIN_RPC_USER` | empty | Bitcoin Core RPC username; use with a non-empty password. |
+| `BITCOIN_RPC_PASSWORD` | empty | Bitcoin Core RPC password. |
+| `BITCOIN_RPC_COOKIE_FILE` | `None` | Optional path to Bitcoin Core's RPC cookie. Takes precedence over user/password. |
+| `BITCOIN_RPC_WALLET` | `vault` | Wallet path component used for wallet-scoped RPC calls. |
+| `BITCOIN_MIN_CONFIRMATIONS` | `6` | Minimum confirmations accepted by the manual deposit-sync operation; must be at least one. |
+| `BITCOIN_BROADCAST_ENABLED` | `false` | Explicit opt-in required before BTC withdrawals can broadcast. |
+| `ALLOWED_ORIGINS` | `http://localhost:3000` | CORS origins, as comma-separated text or JSON-array text. |
+| `BOT_ENABLED` | `false` | Starts the Discord bot alongside the API, or alone when the API is disabled. |
+| `API_ENABLED` | `false` | Creates and serves the FastAPI application. |
+| `DATABASE_ENABLED` | `false` | Enables the startup database connectivity probe. |
 
-### Control Specifications:
-| Field | Default | Intended role |
-|---|---|---|
-| `BOT_ENABLED` | `false` | Determain if the Discord bot is enabled and should run. |
-| `API_ENABLED` | `false` | Determain if the API for the website is enabled. |
+The database URL default and JWT secret are development conveniences, not
+production values. Use deployment secrets rather than source defaults, and
+never print database URLs, bot tokens, or RPC credentials to logs.
 
-The production secret and database URL must be supplied through environment
-configuration. Do not commit real credentials in `.env.example` or source
-defaults. The development defaults are convenient for local use, not a secure
-deployment profile.
+In `ENVIRONMENT=production`, `Configs` rejects the built-in JWT secret and any
+`SECRET_KEY` shorter than 32 characters. `BITCOIN_RPC_URL` is also checked:
+plain HTTP is permitted only for loopback hosts (`localhost`, `127.0.0.1`, or
+`::1`); remote RPC URLs must use HTTPS. These checks do not prove that the
+remote certificate, Bitcoin node, wallet, or credentials are valid.
 
-**Current startup logging caveat:** in development with `DEBUG=True`,
-`api/main.py` currently includes `SECRET_KEY`, `DATABASE_URL`, `BOT_TOKEN`, `APP_ID`, `BOT_ENABLED`, and API_ENABLED` in a debug
-configuration dump; its database connection error log also includes the
-configured URL. Do not run that mode with real production credentials or
-expose those logs. This is application logging behavior, not a feature of
-`Settings`, and should be changed in the startup code if sensitive credentials
-may be present.
+## `allowed_origins_list`
 
-### `Settings.allowed_origins_list`
+This property converts `ALLOWED_ORIGINS` to a list:
 
-This property converts the single `ALLOWED_ORIGINS` string into a list:
+1. Trims the complete string.
+2. Uses `["http://localhost:3000"]` if it is blank.
+3. If the string begins with `[`, attempts `json.loads`.
+4. If JSON parsing fails, falls back to comma-separated values.
+5. Strips comma-separated entries and omits empty entries.
 
-1. It strips surrounding whitespace.
-2. An empty value returns `["http://localhost:3000"]`.
-3. A string beginning with `[` is passed to `json.loads`.
-4. If that JSON parsing raises `JSONDecodeError`, the original text is treated
-   as a comma-separated list.
-5. Each comma-separated value is stripped and empty items are omitted.
-
-Examples:
+Use either:
 
 ```dotenv
 ALLOWED_ORIGINS=http://localhost:3000,https://example.com
@@ -84,65 +78,43 @@ or:
 ALLOWED_ORIGINS=["http://localhost:3000","https://example.com"]
 ```
 
-Edge cases:
+The property returns successfully parsed JSON as-is and does not ensure that it
+is a list of strings. Supply a JSON string array. A malformed bracket-prefixed
+value falls back to comma splitting instead of raising a validation error.
 
-- A malformed bracket-prefixed value falls back to comma splitting rather than
-  raising a settings-validation error.
-- The JSON branch returns `json.loads`'s result directly. This property does
-  not itself verify that the JSON value is a list of strings. Supply a JSON
-  array of origins, not an object, scalar, or mixed-type array.
-- Empty comma-separated entries are discarded.
-- Setting the value to blank does not result in an empty allowlist; it restores
-  the localhost default.
-- CORS validation/normalization beyond this conversion belongs to FastAPI's
-  middleware, not this property.
+## Network deployment switch
 
-### `get_settings()`
+Choose the Bitcoin chain with one setting:
 
-`get_settings` is decorated with `functools.lru_cache` and returns
-`Settings()`. In ordinary use, the first call loads and validates settings;
-later calls reuse that same object, avoiding repeated `.env` reads and
-validation.
+```dotenv
+BITCOIN_NETWORK=testnet
+```
 
-Operational implications:
+Use `mainnet` in production and configure an isolated Bitcoin Core wallet/node
+for each environment. The RPC adapter checks the node's reported chain before
+wallet actions. This setting does not automatically change the RPC endpoint,
+wallet, secrets, or database; deploy those separately for each environment.
+See [crypto.md](./crypto.md) for node setup and custody behavior.
 
-- Environment changes made after the first call are not automatically picked
-  up in the running process.
-- Tests that need different environment values should clear the cache with
-  `get_settings.cache_clear()` before constructing a new settings object, and
-  restore test environment state afterward.
-- Modules that assign `settings = get_settings()` at import time retain their
-  reference; clearing the function cache does not replace those already
-  imported module globals.
-- Invalid declared values can raise Pydantic validation errors on first
-  construction. They are not silently replaced with defaults.
+## Startup and usage
 
-## How to configure
+`core.database` builds its engine at import time from `get_config()`. API and
+bot logging setup also reads the settings during application initialization.
+Consequently, configure the process before importing `main`.
 
-Use environment variables or copy `api/.env.example` to a local `.env`. Keep
-secrets in an ignored local `.env` or a deployment secret store. `Settings`
-does not create the `.env` file, read alternate files, or expose a reload
-operation.
-
-The application currently calls `get_settings()` during imports and uses the
-result to configure API routes, CORS, database initialization, logging, and
-storage. Therefore, set environment values before starting/importing the API.
-
-## Running the bot and API together
-
-Set `BOT_ENABLED=true` and `API_ENABLED=true` in `.env`, then run
-`uvicorn main:app --reload` from the `botNapi` directory. Uvicorn uses its
-default host and port (`127.0.0.1:8000`); the FastAPI lifespan starts Discord
-as a background task and closes it during shutdown or reload. You can also use
-`python main.py` to run the same combined services without reload.
+From `botNapi`, enable services as needed and run `python main.py`, or run
+`uvicorn main:app` when serving the API. `BOT_ENABLED` and `API_ENABLED` are
+independent. If both are false, the process logs a warning and exits its service
+runner.
 
 ## Boundaries
 
-This module only defines and loads settings. It does not:
+`Configs` validates declared types and the production secret/RPC URL rules. It
+does not:
 
-- open or test a database connection;
-- configure log handlers;
-- generate JWT keys;
-- ensure an `ENVIRONMENT` label is one of a fixed set;
-- implement refresh tokens; or
-- guarantee that example defaults are suitable for production.
+- connect to the database or Bitcoin Core;
+- verify credentials, wallet availability, or that migrations have run;
+- create or rotate secrets;
+- implement refresh tokens;
+- ensure network/environment combinations are operationally isolated; or
+- reload settings dynamically after startup.
