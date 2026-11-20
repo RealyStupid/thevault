@@ -19,7 +19,10 @@ from bot import INTENTS
 # ------- fastapi related -------
 from contextlib import asynccontextmanager
 from api.logging_setup import configure_api_logging
-from api.router.ledger import router as ledger_test_router
+from api.router.accounts import router as accounts_router
+from api.router.auth import router as auth_router
+from api.router.crypto import router as crypto_router
+from api.router.users import router as users_router
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -119,13 +122,11 @@ async def lifespan(app: FastAPI):
                 f"  Enviroment:                 '{config.ENVIRONMENT}'\n" +
                 f"  Debug:                      '{str(config.DEBUG)}'\n" +
                 f"  Allowed Hosts:              '{config.allowed_origins_list}'\n" +
-                f"  Secret Key:                 '{config.SECRET_KEY}'\n" +
                 f"  Algorithm:                  '{config.ALGORITHM}'\n" +
                 f"  Access Token Expire Min:    '{config.ACCESS_TOKEN_EXPIRE_MINUTES}'\n" +
                 f"  Refresh Token Expire Days:  '{config.REFRESH_TOKEN_EXPIRE_DAYS}'\n" +
-                f"  Database URL:               '{config.DATABASE_URL}'\n" +
-                f"  Bot Token:                  '{config.BOT_TOKEN}'\n" +
                 f"  App ID:                     '{config.APP_ID}'\n" +
+                f"  Bitcoin Network:            '{config.BITCOIN_NETWORK}'\n" +
                 f"  Bot Enabled:                '{config.BOT_ENABLED}'\n" +
                 f"  API Enabled:                '{config.API_ENABLED}'\n"
             )
@@ -139,7 +140,10 @@ async def lifespan(app: FastAPI):
             async with engine.begin() as conn:
                 await conn.execute(text("SELECT 1"))
         except Exception as e:
-            apiLogger.error(f"Error While begining database '{config.DATABASE_URL}': {e}")
+            apiLogger.error(
+                "Database startup connection check failed: %s",
+                type(e).__name__,
+            )
 
     if config.BOT_ENABLED:
         apiLogger.info("Atempting to run the Discord bot; Check the discord bots log to confirm it is running.")
@@ -188,9 +192,10 @@ if config.API_ENABLED:
         lifespan=lifespan
     )
 
-    # Keep the ledger write endpoint available only while developing.
-    if config.ENVIRONMENT == "development":
-        app.include_router(ledger_test_router)
+    app.include_router(auth_router)
+    app.include_router(users_router)
+    app.include_router(accounts_router)
+    app.include_router(crypto_router)
 
     # Middleware
     app.add_middleware(
