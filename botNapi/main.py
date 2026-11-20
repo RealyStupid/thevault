@@ -19,6 +19,7 @@ from bot import INTENTS
 # ------- fastapi related -------
 from contextlib import asynccontextmanager
 from api.logging_setup import configure_api_logging
+from api.router.ledger import router as ledger_test_router
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -186,6 +187,10 @@ if config.API_ENABLED:
         openapi_url="/api/openapi.json"     if config.DEBUG or config.ENVIRONMENT == "development" else None,
         lifespan=lifespan
     )
+
+    # Keep the ledger write endpoint available only while developing.
+    if config.ENVIRONMENT == "development":
+        app.include_router(ledger_test_router)
 
     # Middleware
     app.add_middleware(

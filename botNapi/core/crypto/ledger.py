@@ -1,29 +1,16 @@
+"""Public ledger operations shared by API routes and other application code."""
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from core.crypto.schema import LedgerTransaction
-from core.crypto.service.ledger_service import Transactions, TransactionLines
+from core.crypto.service.ledger_service import LedgerService
+from models import TransactionTypeEnum, Transactions
+
 
 async def create_transaction(
-    self,
-    tx_type,
+    session: AsyncSession,
+    tx_type: TransactionTypeEnum,
     tx: LedgerTransaction,
-):
-    self._validate(tx)
-
-    transaction = Transactions(
-        tx_type=tx_type
-    )
-
-    self.session.add(transaction)
-
-    for line in tx.lines:
-
-        ledger_line = TransactionLines(
-            transaction=transaction,
-            account_id=line.account_id,
-            amount=line.amount
-        )
-
-        self.session.add(ledger_line)
-
-    await self.session.flush()
-
-    return transaction
+) -> Transactions:
+    """Validate and stage a balanced transaction in the request's DB session."""
+    return await LedgerService(session).create_transaction(tx_type, tx)
