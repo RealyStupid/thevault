@@ -29,3 +29,15 @@ class InsufficientFundsError(LedgerError):
     """Raised when an account cannot cover a requested debit."""
 
     pass
+
+
+class UnsupportedAssetError(LedgerError):
+    """Raised when no chain adapter is registered for an asset."""
+
+    pass
+
+
+class BitcoinBackendError(LedgerError):
+    """Raised when Bitcoin Core cannot safely service a chain request."""
+
+    pass
