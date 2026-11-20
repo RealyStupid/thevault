@@ -16,6 +16,15 @@ A custodial wallet website and discord bot made to manage your cryptocurrency!
 
 and much more!
 
+### Developer documentation
+- [Local and production setup tutorial](./botNapi/docs/setup.md)
+- [Core modules and architecture](./botNapi/docs/core.md)
+- [Configuration](./botNapi/docs/config.md)
+- [Database](./botNapi/docs/database.md)
+- [Security](./botNapi/docs/security.md)
+- [Logging](./botNapi/docs/logging.md)
+- [Custodial crypto and ledger](./botNapi/docs/crypto.md)
+
 ### things we need to do rn:
 |tasks|description|status|
 |-|-|-|
