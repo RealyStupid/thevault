@@ -9,6 +9,7 @@ import os
 import logging
 from time import perf_counter
 from core.config import get_config
+from core.database import engine
 
 # ------- discord related imports -------
 from discord.ext import commands
@@ -24,6 +25,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
+
+from sqlalchemy import text
 
 from starlette.exceptions import HTTPException as StarletteHTTPException
 import uvicorn
@@ -128,6 +131,15 @@ async def lifespan(app: FastAPI):
         else:
             apiLogger.info("Enviroment is detected as production and so configuration is hidden")
 
+
+    if config.DATABASE_ENABLED:
+        apiLogger.info("Database Active")
+        try:
+            async with engine.begin() as conn:
+                await conn.execute(text("SELECT 1"))
+        except Exception as e:
+            apiLogger.error(f"Error While begining database '{config.DATABASE_URL}': {e}")
+
     if config.BOT_ENABLED:
         apiLogger.info("Atempting to run the Discord bot; Check the discord bots log to confirm it is running.")
         bot = MyBot()
@@ -146,7 +158,7 @@ async def lifespan(app: FastAPI):
                 )
 
         bot_task.add_done_callback(log_bot_failure)
-
+            
     try:
         yield
     finally:

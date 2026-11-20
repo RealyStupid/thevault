@@ -41,8 +41,9 @@ class Configs(BaseSettings):
         return [origin.strip() for origin in v.split(",") if origin.strip()]
 
     # ------- control -------
-    BOT_ENABLED: bool = True
-    API_ENABLED: bool = True
+    BOT_ENABLED: bool = False
+    API_ENABLED: bool = False
+    DATABASE_ENABLED: bool = False
 
 @lru_cache
 def get_config() -> Configs:

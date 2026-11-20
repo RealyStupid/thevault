@@ -1,5 +1,5 @@
 # The Vault
-A website and discord bot made to manage your cryptocurrency!
+A custodial wallet website and discord bot made to manage your cryptocurrency!
 
 ### Things you can do:
 - creating accounts/wallets
@@ -19,7 +19,7 @@ and much more!
 ### things we need to do rn:
 |tasks|description|status|
 |-|-|-|
-|hookup database|obviously we need to hook up a database for the bot|[X]|
+|hookup database|obviously we need to hook up a database for the bot and crypto and such|started, not complete|
 |make accounts|a way to create accounts on the website|[X]|
 |crypto core|a core component allowing the creation of wallets, sending, recieving, and so much more|[X]|
 |send/recieve| send and recieve money to the wallets|[X]|

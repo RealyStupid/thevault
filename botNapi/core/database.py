@@ -2,9 +2,9 @@ from typing import AsyncGenerator
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
-from botNapi.core.config import get_settings
+from core.config import get_config
 
-settings = get_settings()
+settings = get_config()
 
 engine = create_async_engine(
     settings.DATABASE_URL,
