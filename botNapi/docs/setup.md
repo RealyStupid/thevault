@@ -119,12 +119,11 @@ ALLOWED_ORIGINS=http://localhost:3000
 BITCOIN_NETWORK=regtest
 BITCOIN_RPC_URL=http://127.0.0.1:18443
 BITCOIN_RPC_WALLET=vault
-BITCOIN_RPC_COOKIE_FILE=/home/YOUR_USER/.bitcoin/regtest/.cookie
+BITCOIN_RPC_COOKIE_FILE=/run/media/reallystupid/bitcoin/regtest/regtest/.cookie
 BITCOIN_MIN_CONFIRMATIONS=6
 BITCOIN_BROADCAST_ENABLED=false
 ```
 
-Replace `YOUR_USER` with the home directory of the user running Bitcoin Core.
 The cookie path must be readable by the API process. Keep `.env` private; it is
 ignored by Git. Do not copy real production secrets into a developer machine.
 
@@ -133,41 +132,172 @@ default RPC URL is `http://127.0.0.1:8332` (Bitcoin mainnet's default RPC port),
 while the source default network is `testnet`; set the URL explicitly for the
 network you run. Regtest's usual RPC port is `18443`.
 
-The sample `.env.example` does not currently contain all Bitcoin settings;
-add the Bitcoin variables shown above to your local `.env`.
+The checked-in `.env.example` includes these Bitcoin settings. Update your
+local `.env` to use the same external-drive cookie path.
 
 ## 4. Start Bitcoin Core locally in regtest
 
-Use a dedicated local regtest data directory and wallet. Bitcoin Core's cookie
-authentication is preferred over putting RPC credentials in shell history.
+The commands below use the external-drive layout described, but can easibly used with any other location:
 
-Create or edit Bitcoin Core's `bitcoin.conf` (normally under `~/.bitcoin/` on
-Linux/macOS):
+For these examples we will use my directories.
+- Bitcoin Core binaries: `/run/media/reallystupid/bitcoin/bitcoin-32.1/bin`
+- Regtest data directory: `/run/media/reallystupid/bitcoin/regtest`
 
-```ini
+Bitcoin Core RPC is provided by `bitcoind`; no separate RPC server program is
+needed. With regtest, Core listens on `127.0.0.1:18443` and creates a
+cookie-authentication file inside the network data directory. The procedure
+below keeps the installation, configuration, chain data, wallets, logs, and
+cookie on the external drive; it does not use Core's default data directory in
+your home folder. The app repo and its `.env` remain in the repo location.
+
+### 4.1 Prepare and start the regtest node
+
+Open a terminal and set the paths. Keep this terminal open for the later
+commands in this tutorial, or repeat these assignments in a new terminal:
+
+```bash
+BTC_BIN=/run/media/reallystupid/bitcoin/bitcoin-32.1/bin
+BTC_DATA=/run/media/reallystupid/bitcoin/regtest
+
+test -x "$BTC_BIN/bitcoind" && test -x "$BTC_BIN/bitcoin-cli"
+mkdir -p "$BTC_DATA"
+test -w "$BTC_DATA"
+```
+
+The directory is dedicated to regtest, separate from the Bitcoin Core
+installation. If `$BTC_DATA/bitcoin.conf` does not exist and you want to make
+the RPC binding explicit, create it:
+
+```bash
+if [ ! -e "$BTC_DATA/bitcoin.conf" ]; then
+  cat > "$BTC_DATA/bitcoin.conf" <<'EOF'
 regtest=1
 server=1
 rpcbind=127.0.0.1
 rpcallowip=127.0.0.1
+EOF
+else
+  printf 'Keep the existing config; verify it does not expose RPC publicly.\n'
+fi
 ```
 
-Do not bind regtest RPC to a public interface. Start the node and create the
-wallet:
+Do not bind RPC to `0.0.0.0` or expose port `18443` to the internet. Start
+Core, explicitly selecting both regtest and the external data directory:
 
 ```bash
-bitcoind -regtest -daemon
-bitcoin-cli -regtest createwallet vault
-bitcoin-cli -regtest getblockchaininfo
+"$BTC_BIN/bitcoind" \
+  -regtest \
+  -datadir="$BTC_DATA" \
+  -daemon
 ```
 
-The returned `chain` should be `regtest`. The API refuses wallet actions if the
-node's active chain differs from `BITCOIN_NETWORK`. Confirm the cookie exists
-at the path configured in `.env`, then ensure the API process can read it.
+Verify the node:
 
-If Bitcoin Core uses another data directory, specify it consistently when
-starting `bitcoind` and `bitcoin-cli`, and update
-`BITCOIN_RPC_COOKIE_FILE`. If you change RPC authentication, configure both
-`BITCOIN_RPC_USER` and `BITCOIN_RPC_PASSWORD` instead of the cookie path.
+```bash
+"$BTC_BIN/bitcoin-cli" \
+  -regtest \
+  -datadir="$BTC_DATA" \
+  getblockchaininfo
+```
+
+The output must include `"chain": "regtest"`. Each Core command below must use
+this same `-regtest` and `-datadir="$BTC_DATA"` pair; omitting the data-dir
+option may connect to or start a different installation using a directory in
+your home folder.
+
+### 4.2 Create the wallet and verify wallet RPC
+
+Check which wallets are saved on disk and which are loaded:
+
+```bash
+"$BTC_BIN/bitcoin-cli" -regtest -datadir="$BTC_DATA" listwalletdir
+"$BTC_BIN/bitcoin-cli" -regtest -datadir="$BTC_DATA" listwallets
+```
+
+If `vault` is not present in `listwalletdir`, create it:
+
+```bash
+"$BTC_BIN/bitcoin-cli" -regtest -datadir="$BTC_DATA" createwallet vault
+```
+
+If `vault` is in `listwalletdir` but not `listwallets`, load the existing
+wallet instead:
+
+```bash
+"$BTC_BIN/bitcoin-cli" -regtest -datadir="$BTC_DATA" loadwallet vault
+```
+
+The `vault` wallet name must match `BITCOIN_RPC_WALLET=vault`. Verify that
+wallet-scoped RPC works by requesting an address:
+
+```bash
+"$BTC_BIN/bitcoin-cli" \
+  -regtest \
+  -datadir="$BTC_DATA" \
+  -rpcwallet=vault \
+  getnewaddress
+```
+
+Find the cookie created by this node:
+
+```bash
+find "$BTC_DATA" -type f -name .cookie -print
+```
+
+For the paths above, it should be
+`/run/media/reallystupid/bitcoin/regtest/regtest/.cookie`: Bitcoin Core puts
+regtest network files in a `regtest/` subdirectory beneath the selected
+datadir. Configure `botNapi/.env` with the matching values:
+
+```dotenv
+BITCOIN_NETWORK=regtest
+BITCOIN_RPC_URL=http://127.0.0.1:18443
+BITCOIN_RPC_WALLET=vault
+BITCOIN_RPC_COOKIE_FILE=/run/media/reallystupid/bitcoin/regtest/regtest/.cookie
+BITCOIN_MIN_CONFIRMATIONS=6
+BITCOIN_BROADCAST_ENABLED=false
+```
+
+Leave `BITCOIN_RPC_USER` and `BITCOIN_RPC_PASSWORD` blank when using the
+cookie. The API reads the cookie to authenticate; run the API as the same
+Linux user that started Core so it can read that file. Keep the external drive
+mounted while Core is running, and do not unplug it or run a second node using
+the same datadir.
+
+### 4.3 Optional: use your interactive `start-regtest.sh` menu
+
+The script at that is located at `botNapi/docs/start-regtest.sh` is a
+convenience menu for operating the node. First create the regtest datadir as
+above. Then run the script from a terminal:
+
+```bash
+cp /home/reallystupid/personal_proj/thevault/botNapi/docs/start-regtest.sh /run/media/reallystupid/bitcoin
+cd /run/media/reallystupid/bitcoin
+chmod u+x ./start-regtest.sh
+./start-regtest.sh
+```
+
+If you have not already started the node with the manual command, choose
+**Start Node**. Then choose **Create Wallet** and enter `vault` only if it does
+not already exist. If it exists but is not loaded, use the `loadwallet vault`
+command from the previous section; this menu does not have a load-wallet
+choice. Use **Blockchain Info** to confirm `regtest`; **Get New Address** and
+**Wallet Balance** require the wallet name `vault`. **Mine 101 Blocks** is
+useful to mature regtest mining rewards for testing. **Stop Node** shuts Core
+down cleanly; **View Debug Log** follows the regtest log until you press
+Ctrl+C.
+
+The menu is an alternative to the matching `bitcoind`/`bitcoin-cli` commands,
+not a setup step required by the API. It does not edit `botNapi/.env`, run
+database migrations, start FastAPI, or automatically connect the vault. The
+API connects when it reads the matching network, RPC URL, wallet name, and
+cookie path from `.env`.
+
+To stop Core from the command line instead of the menu:
+
+```bash
+"$BTC_BIN/bitcoin-cli" -regtest -datadir="$BTC_DATA" stop
+```
 
 ## 5. Apply database migrations and start the API
 
@@ -264,11 +394,11 @@ printf 'Deposit address: %s\n' "$DEPOSIT_ADDRESS"
 Fund a second wallet and send a local test payment:
 
 ```bash
-bitcoin-cli -regtest createwallet faucet
-MINER_ADDRESS="$(bitcoin-cli -regtest -rpcwallet=faucet getnewaddress)"
-bitcoin-cli -regtest generatetoaddress 101 "$MINER_ADDRESS"
-bitcoin-cli -regtest -rpcwallet=faucet sendtoaddress "$DEPOSIT_ADDRESS" 0.01
-bitcoin-cli -regtest generatetoaddress 6 "$MINER_ADDRESS"
+"$BTC_BIN/bitcoin-cli" -datadir="$BTC_DATA" -regtest createwallet faucet
+MINER_ADDRESS="$("$BTC_BIN/bitcoin-cli" -datadir="$BTC_DATA" -regtest -rpcwallet=faucet getnewaddress)"
+"$BTC_BIN/bitcoin-cli" -datadir="$BTC_DATA" -regtest generatetoaddress 101 "$MINER_ADDRESS"
+"$BTC_BIN/bitcoin-cli" -datadir="$BTC_DATA" -regtest -rpcwallet=faucet sendtoaddress "$DEPOSIT_ADDRESS" 0.01
+"$BTC_BIN/bitcoin-cli" -datadir="$BTC_DATA" -regtest generatetoaddress 6 "$MINER_ADDRESS"
 ```
 
 The 101 generated blocks mature the coinbase funds; the additional six blocks

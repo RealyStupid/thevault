@@ -275,5 +275,12 @@ BITCOIN_MIN_CONFIRMATIONS=6
 BITCOIN_BROADCAST_ENABLED=false
 ```
 
+For an external-drive installation, set `BITCOIN_RPC_COOKIE_FILE` to the
+cookie inside the same explicit `-datadir` used by Bitcoin Core, for example
+`/run/media/reallystupid/bitcoin/regtest/regtest/.cookie`. Pass `-datadir` to
+both `bitcoind` and `bitcoin-cli`; otherwise Core may use its default data
+directory under the current user's home directory. See [setup.md](./setup.md)
+for the commands and loopback-only RPC configuration.
+
 See [config.md](./config.md) for all settings and
 [database.md](./database.md) for SQLAlchemy transaction ownership.
