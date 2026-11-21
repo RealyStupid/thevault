@@ -3,6 +3,12 @@ __pycache__/
 *.py[codz]
 *$py.class
 
+# Local Bitcoin Core manager state, keys, binaries, and chain registry
+/botNapi/crypto/bitcoin/.gpg/
+/botNapi/crypto/bitcoin/core/
+/botNapi/crypto/bitcoin/chain/
+/botNapi/crypto/bitcoin/chains.json
+
 # C extensions
 *.so
 

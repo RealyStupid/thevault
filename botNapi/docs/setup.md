@@ -261,34 +261,58 @@ Linux user that started Core so it can read that file. Keep the external drive
 mounted while Core is running, and do not unplug it or run a second node using
 the same datadir.
 
-### 4.3 Optional: use your interactive `start-regtest.sh` menu
+### 4.3 Use the interactive local Bitcoin manager
 
-The script at that is located at `botNapi/docs/start-regtest.sh` is a
-convenience menu for operating the node. First create the regtest datadir as
-above. Then run the script from a terminal:
+From the repository's `botNapi` directory, start the manager with:
 
 ```bash
-cp /home/reallystupid/personal_proj/thevault/botNapi/docs/start-regtest.sh /run/media/reallystupid/bitcoin
-cd /run/media/reallystupid/bitcoin
-chmod u+x ./start-regtest.sh
-./start-regtest.sh
+python3 crypto/bitcoin/bitcoin_manager.py
 ```
 
-If you have not already started the node with the manual command, choose
-**Start Node**. Then choose **Create Wallet** and enter `vault` only if it does
-not already exist. If it exists but is not loaded, use the `loadwallet vault`
-command from the previous section; this menu does not have a load-wallet
-choice. Use **Blockchain Info** to confirm `regtest`; **Get New Address** and
-**Wallet Balance** require the wallet name `vault`. **Mine 101 Blocks** is
-useful to mature regtest mining rewards for testing. **Stop Node** shuts Core
-down cleanly; **View Debug Log** follows the regtest log until you press
-Ctrl+C.
+The legacy `docs/start-regtest.sh` entry point launches the same manager. It
+only uses Bitcoin Core binaries installed under
+`crypto/bitcoin/core/`; it does not use external `PATH` or
+`BITCOIN_CORE_BIN` installations. If its local binaries are absent or invalid,
+it offers to install the latest official Linux release.
 
-The menu is an alternative to the matching `bitcoind`/`bitcoin-cli` commands,
-not a setup step required by the API. It does not edit `botNapi/.env`, run
-database migrations, start FastAPI, or automatically connect the vault. The
-API connects when it reads the matching network, RPC URL, wallet name, and
-cookie path from `.env`.
+The manager uses the host's existing `gpg` executable (it does not install a
+system package), but keeps GPG's home, keyring, agent state, temporary files,
+and downloaded signer key under `crypto/bitcoin/.gpg/`; it also ignores the
+host's GPG configuration. The GPG executable itself must already be available
+on the host; the manager does not install or copy it. On first install it
+fetches the Bitcoin Core `fanquake` signer key
+from the project's `guix.sigs` repository and checks its full fingerprint
+against the pin in the manager before importing it. It then verifies the
+signed `SHA256SUMS` and archive digest before installation. It does not read
+or write `~/.gnupg` or use `BITCOIN_CORE_GPG_KEYRING`. The downloaded Core
+release and all installer scratch files remain under
+`crypto/bitcoin/core/`; existing external binaries and chain data are never
+removed.
+
+Use **Select or create chain** to set up separate `regtest`, `testnet`,
+`mainnet`, or `signet` data directories. By default chain data is stored under
+`crypto/bitcoin/chain/<name>`; only when explicitly selected can it use a
+custom directory outside `botNapi`. The chain registry always stays at
+`crypto/bitcoin/chains.json`. The manager keeps RPC and peer listeners bound
+to loopback and assigns non-conflicting RPC and peer ports to each chain. The
+selected RPC port is shown in the chain list; use it in `BITCOIN_RPC_URL` when
+connecting the API. Nodes use Bitcoin Core's local cookie authentication.
+
+Mainnet creation and startup each require an explicit confirmation.
+
+The menu can start and stop nodes, inspect blockchain status and logs, create,
+load, unload, and delete wallets, create addresses, view wallet balances, and
+mine blocks on regtest. Chain deletion requires the node to be stopped and
+typing `DELETE <chain-name>`; it permanently removes that chain's data
+directory, including its wallets and `bitcoin.conf`. This does not edit
+`botNapi/.env` or any other chain's configuration. Wallet deletion similarly
+unloads the wallet and requires typing its exact name before permanently
+removing its on-disk files. The monitor shows wallet RPC balances, recent
+on-chain transactions, and a 14-day text graph of received and sent BTC.
+Application-only internal ledger transfers are not visible through Bitcoin
+Core RPC. This manager does not configure `botNapi/.env`, run migrations, start
+FastAPI, or initiate Bitcoin withdrawals; configure the API's matching
+network, RPC URL, wallet, and cookie path separately.
 
 Restart Core after adding `fallbackfee=0.0002` to `bitcoin.conf`. Regtest fee
 estimation can otherwise fail for a brand-new chain even when the wallet has
@@ -690,7 +714,7 @@ DATABASE_URL=postgresql+psycopg://vault:URL_ENCODED_PASSWORD@DB_PRIVATE_HOST:543
 SECRET_KEY=REPLACE_WITH_A_RANDOM_SECRET_OF_AT_LEAST_32_CHARACTERS
 ALGORITHM=HS256
 ACCESS_TOKEN_EXPIRE_MINUTES=30
-ALLOWED_ORIGINS=https://your-real-frontend.example
+ALLOWED_ORIGINS=http://localhost:3000
 
 BITCOIN_NETWORK=mainnet
 BITCOIN_RPC_URL=http://127.0.0.1:8332
