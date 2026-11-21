@@ -61,7 +61,7 @@ Production startup must fail before serving routes unless all required
 conditions are met.
 
 - [ ] Require an explicit production environment and reject `DEBUG=true`.
-- [ ] Require `API_ENABLED=true` and `DATABASE_ENABLED=true`; require
+- [ ] Require `API_ENABLED=true`; require
   `BOT_ENABLED=false` unless the bot is separately designed, deployed, and
   reviewed.
 - [ ] Require `BITCOIN_NETWORK=mainnet` in the mainnet release. Verify the

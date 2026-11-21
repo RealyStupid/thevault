@@ -166,16 +166,15 @@ async def lifespan(app: FastAPI):
             apiLogger.info("Enviroment is detected as production and so configuration is hidden")
 
 
-    if config.DATABASE_ENABLED:
-        apiLogger.info("Database Active")
-        try:
-            async with engine.begin() as conn:
-                await conn.execute(text("SELECT 1"))
-        except Exception as e:
-            apiLogger.error(
-                "Database startup connection check failed: %s",
-                type(e).__name__,
-            )
+    apiLogger.info("Database Active")
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(text("SELECT 1"))
+    except Exception as e:
+        apiLogger.error(
+            "Database startup connection check failed: %s",
+            type(e).__name__,
+        )
 
     if config.BOT_ENABLED:
         apiLogger.info("Atempting to run the Discord bot; Check the discord bots log to confirm it is running.")

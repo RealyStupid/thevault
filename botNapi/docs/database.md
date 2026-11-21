@@ -23,10 +23,7 @@ the database is reachable.
 
 ### `engine`
 
-The application-wide `AsyncEngine`. `main.py` optionally uses it for a startup
-`SELECT 1` probe when `DATABASE_ENABLED=true`. The application lifespan
-currently does not dispose the engine on shutdown; a long-running process
-reuses its pool for its lifetime.
+The application-wide `AsyncEngine`.
 
 Do not create a new engine per request. A separate process, such as Alembic,
 owns and disposes its own migration engine.

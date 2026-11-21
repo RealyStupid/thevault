@@ -59,7 +59,6 @@ class Configs(BaseSettings):
     # ------- control -------
     BOT_ENABLED: bool = False
     API_ENABLED: bool = False
-    DATABASE_ENABLED: bool = False
 
     @model_validator(mode="after")
     def validate_production_secrets(self) -> "Configs":

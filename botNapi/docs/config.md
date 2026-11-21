@@ -45,7 +45,6 @@ variables before starting the process.
 | `ALLOWED_ORIGINS` | `http://localhost:3000` | CORS origins, as comma-separated text or JSON-array text. |
 | `BOT_ENABLED` | `false` | Starts the Discord bot alongside the API, or alone when the API is disabled. |
 | `API_ENABLED` | `false` | Creates and serves the FastAPI application. |
-| `DATABASE_ENABLED` | `false` | Enables the startup database connectivity probe. |
 
 The database URL default and JWT secret are development conveniences, not
 production values. Use deployment secrets rather than source defaults, and

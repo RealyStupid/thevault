@@ -52,17 +52,12 @@ installing; ensure `bitcoind` and `bitcoin-cli` are from the same release. On
 other operating systems, use their supported PostgreSQL/Python installation
 methods and adapt the service commands below.
 
-The current [`requirements.txt`](../requirements.txt) does not list Alembic or
-the `psycopg` driver, although the migration command and configured database
-URL require them. Install both explicitly in your development environment:
-
 ```bash
 cd botNapi
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
-python -m pip install alembic "psycopg[binary]"
+pip install --upgrade pip
+pip install -r requirements.txt
 ```
 
 On Windows PowerShell, activate with:
@@ -112,7 +107,6 @@ ENVIRONMENT=development
 DEBUG=true
 API_ENABLED=true
 BOT_ENABLED=false
-DATABASE_ENABLED=true
 
 DATABASE_URL=postgresql+psycopg://vault:replace-with-a-local-password@127.0.0.1:5432/thevault
 SECRET_KEY=replace-this-local-secret-with-a-random-value
@@ -332,7 +326,7 @@ When `BOT_ENABLED=true`, the FastAPI lifespan also starts the Discord bot as a
 background task. Leave it false unless a valid bot token and application ID
 are configured. The API can serve without the Discord bot.
 
-The startup `DATABASE_ENABLED=true` check runs `SELECT 1`; it does not apply or
+The `main.py` check runs `SELECT 1`; it does not apply or
 verify all migrations. Apply migrations explicitly before testing API routes.
 Confirm the service responds before continuing:
 
@@ -689,7 +683,6 @@ ENVIRONMENT=production
 DEBUG=false
 API_ENABLED=true
 BOT_ENABLED=false
-DATABASE_ENABLED=true
 
 APP_NAME=The Vault
 APP_VERSION=1.0.0
