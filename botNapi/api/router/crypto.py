@@ -163,6 +163,8 @@ async def create_deposit_address(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except BitcoinBackendError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+    await session.commit()
+    await session.refresh(address)
 
     return DepositAddressResponse(
         id=address.id,
@@ -189,6 +191,9 @@ async def sync_deposits(
     except BitcoinBackendError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
+    await session.commit()
+    for record in records:
+        await session.refresh(record)
     return DepositSyncResponse(
         credited=len(records),
         transactions=[_transaction_response(record) for record in records],
@@ -233,6 +238,8 @@ async def transfer_internally(
     except (InvalidLedgerTransactionError, UnsupportedAssetError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
+    await session.commit()
+    await session.refresh(record)
     return _transaction_response(record)
 
 

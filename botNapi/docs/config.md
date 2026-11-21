@@ -39,6 +39,7 @@ variables before starting the process.
 | `BITCOIN_RPC_PASSWORD` | empty | Bitcoin Core RPC password. |
 | `BITCOIN_RPC_COOKIE_FILE` | `None` | Optional path to Bitcoin Core's RPC cookie. Takes precedence over user/password. |
 | `BITCOIN_RPC_WALLET` | `vault` | Wallet path component used for wallet-scoped RPC calls. |
+| `BITCOIN_CLIENT_TEST_WALLET` | `client-test-faucet` | Separate regtest wallet used by the manual five-user client lifecycle test to fund test deposits. |
 | `BITCOIN_MIN_CONFIRMATIONS` | `6` | Minimum confirmations accepted by the manual deposit-sync operation; must be at least one. |
 | `BITCOIN_BROADCAST_ENABLED` | `false` | Explicit opt-in required before BTC withdrawals can broadcast. |
 | `ALLOWED_ORIGINS` | `http://localhost:3000` | CORS origins, as comma-separated text or JSON-array text. |

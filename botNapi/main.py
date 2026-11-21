@@ -34,9 +34,55 @@ from sqlalchemy import text
 
 from starlette.exceptions import HTTPException as StarletteHTTPException
 import uvicorn
+from urllib.parse import urlsplit
 
 # ------- setups ------- 
 config = get_config()
+
+
+def _redact_database_url(database_url: str) -> str:
+    """Hide database credentials while preserving the address and database name."""
+    parsed = urlsplit(database_url)
+    if not parsed.hostname:
+        return "<redacted>"
+
+    username = parsed.username
+    host = parsed.hostname
+    if ":" in host and not host.startswith("["):
+        host = f"[{host}]"
+    if parsed.port:
+        host = f"{host}:{parsed.port}"
+    if username:
+        host = f"{username}:<redacted>@{host}"
+    return f"{parsed.scheme}://{host}{parsed.path}"
+
+
+def _format_config_for_logging(settings) -> str:
+    """Format every setting for development startup logs with credentials redacted."""
+    secret_fields = {
+        "BOT_TOKEN",
+        "SECRET_KEY",
+        "BITCOIN_RPC_USER",
+        "BITCOIN_RPC_PASSWORD",
+    }
+    lines = ["Configuration:"]
+    for name, value in settings.model_dump().items():
+        if name == "DATABASE_URL":
+            displayed = _redact_database_url(str(value))
+        elif name in secret_fields:
+            secret = str(value)
+            displayed = "<unset>" if not secret else "<set; redacted>"
+        elif name == "ALLOWED_ORIGINS":
+            displayed = repr(value)
+        else:
+            displayed = repr(value)
+        lines.append(f"  {name:<34} {displayed}")
+
+    lines.append(
+        f"  {'ALLOWED_ORIGINS_LIST':<34} "
+        f"{settings.allowed_origins_list!r}"
+    )
+    return "\n".join(lines)
 
 # ------- alogger setup ------- 
 botLogger = configure_bot_logging()
@@ -115,21 +161,7 @@ async def lifespan(app: FastAPI):
 
         # get config info
         if config.ENVIRONMENT == "development":
-            apiLogger.debug(
-                "Configuration config:\n" +
-                f"  App Name:                   '{config.APP_NAME}'\n" +
-                f"  App Version:                '{config.APP_VERSION}'\n"
-                f"  Enviroment:                 '{config.ENVIRONMENT}'\n" +
-                f"  Debug:                      '{str(config.DEBUG)}'\n" +
-                f"  Allowed Hosts:              '{config.allowed_origins_list}'\n" +
-                f"  Algorithm:                  '{config.ALGORITHM}'\n" +
-                f"  Access Token Expire Min:    '{config.ACCESS_TOKEN_EXPIRE_MINUTES}'\n" +
-                f"  Refresh Token Expire Days:  '{config.REFRESH_TOKEN_EXPIRE_DAYS}'\n" +
-                f"  App ID:                     '{config.APP_ID}'\n" +
-                f"  Bitcoin Network:            '{config.BITCOIN_NETWORK}'\n" +
-                f"  Bot Enabled:                '{config.BOT_ENABLED}'\n" +
-                f"  API Enabled:                '{config.API_ENABLED}'\n"
-            )
+            apiLogger.debug(_format_config_for_logging(config))
         else:
             apiLogger.info("Enviroment is detected as production and so configuration is hidden")
 
@@ -318,6 +350,8 @@ if config.API_ENABLED:
             "service": config.APP_NAME,
             "version": config.APP_VERSION,
             "environment": config.ENVIRONMENT,
+            "bitcoin_network": config.BITCOIN_NETWORK,
+            "bitcoin_broadcast_enabled": config.BITCOIN_BROADCAST_ENABLED,
             "bot_status": config.BOT_ENABLED,
         }
 

@@ -207,6 +207,14 @@ proof of correct accounting: operational reserves, unrelated wallet funds,
 fee accounting, and wallet history completeness must be considered separately.
 Reconciliation never credits deposits or changes transaction status.
 
+For local development, `python client_test.py rpc-check` verifies direct
+Bitcoin Core connectivity and access to the configured wallet.
+`python client_test.py lifecycle` runs a five-user sequential regtest test
+using `BITCOIN_CLIENT_TEST_WALLET` as its separate funding wallet. The
+lifecycle utility refuses non-development, non-regtest, or non-loopback
+targets. See [setup.md](./setup.md) for what it creates and the optional
+withdrawal test.
+
 ## Persistent data model
 
 The manager uses SQLAlchemy models in `models`:

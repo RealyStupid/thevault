@@ -53,6 +53,8 @@ async def _create_account(
     )
     session.add(account)
     await session.flush()
+    await session.commit()
+    await session.refresh(account)
     return account
 
 

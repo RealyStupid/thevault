@@ -1,4 +1,4 @@
-"""Bitcoin Core wallet RPC adapter for address, deposit, and withdrawal actions."""
+"""Bitcoin Core node and wallet RPC adapter for chain operations."""
 
 import asyncio
 from decimal import Decimal, InvalidOperation
@@ -24,11 +24,11 @@ class BitcoinCoreAdapter:
     def __init__(self, config: Configs | None = None):
         self.config = config or get_config()
 
-    def _wallet_url(self) -> str:
-        """Build the wallet-scoped RPC endpoint from environment configuration."""
+    def _wallet_url(self, wallet: str | None = None) -> str:
+        """Build a wallet-scoped RPC endpoint."""
         base_url = self.config.BITCOIN_RPC_URL.rstrip("/")
-        wallet = quote(self.config.BITCOIN_RPC_WALLET, safe="")
-        return f"{base_url}/wallet/{wallet}"
+        wallet_name = quote(wallet or self.config.BITCOIN_RPC_WALLET, safe="")
+        return f"{base_url}/wallet/{wallet_name}"
 
     async def _auth(self) -> aiohttp.BasicAuth:
         """Load cookie-file authentication or explicit RPC username/password."""
@@ -56,14 +56,19 @@ class BitcoinCoreAdapter:
             "Configure Bitcoin Core RPC cookie authentication or both RPC credentials"
         )
 
-    async def call(self, method: str, *params: object) -> object:
-        """Invoke a wallet RPC method and surface transport and RPC errors."""
+    async def _call_url(
+        self,
+        url: str,
+        method: str,
+        params: tuple[object, ...],
+    ) -> object:
+        """Invoke an RPC endpoint and surface transport and RPC errors."""
         auth = await self._auth()
         timeout = aiohttp.ClientTimeout(total=30)
         try:
             async with aiohttp.ClientSession(auth=auth, timeout=timeout) as client:
                 async with client.post(
-                    self._wallet_url(),
+                    url,
                     json={
                         "jsonrpc": "1.0",
                         "id": "thevault",
@@ -73,9 +78,10 @@ class BitcoinCoreAdapter:
                 ) as response:
                     payload = await response.json(content_type=None)
                     if response.status >= 400:
-                        raise BitcoinBackendError(
-                            f"Bitcoin Core RPC returned HTTP {response.status}"
-                        )
+                        if not isinstance(payload, dict) or payload.get("error") is None:
+                            raise BitcoinBackendError(
+                                f"Bitcoin Core RPC returned HTTP {response.status}"
+                            )
         except BitcoinBackendError:
             raise
         except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as exc:
@@ -95,9 +101,38 @@ class BitcoinCoreAdapter:
             raise BitcoinBackendError(f"Bitcoin Core RPC '{method}' failed: {message}")
         return payload.get("result")
 
+    async def call(self, method: str, *params: object) -> object:
+        """Invoke the configured wallet RPC endpoint."""
+        return await self.call_wallet(
+            self.config.BITCOIN_RPC_WALLET,
+            method,
+            *params,
+        )
+
+    async def call_node(self, method: str, *params: object) -> object:
+        """Invoke node-scoped RPC methods at the base endpoint."""
+        return await self._call_url(
+            self.config.BITCOIN_RPC_URL.rstrip("/"),
+            method,
+            params,
+        )
+
+    async def call_wallet(
+        self,
+        wallet: str,
+        method: str,
+        *params: object,
+    ) -> object:
+        """Invoke wallet-scoped RPC for the named loaded wallet."""
+        return await self._call_url(
+            self._wallet_url(wallet),
+            method,
+            params,
+        )
+
     async def verify_network(self) -> None:
         """Refuse chain operations if the node is on a different configured network."""
-        info = await self.call("getblockchaininfo")
+        info = await self.call_node("getblockchaininfo")
         if not isinstance(info, dict):
             raise BitcoinBackendError("Bitcoin Core returned invalid blockchain info")
         expected = self._CHAIN_NAMES[self.config.BITCOIN_NETWORK]

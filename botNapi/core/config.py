@@ -36,6 +36,7 @@ class Configs(BaseSettings):
     BITCOIN_RPC_PASSWORD: str = ""
     BITCOIN_RPC_COOKIE_FILE: str | None = None
     BITCOIN_RPC_WALLET: str = "vault"
+    BITCOIN_CLIENT_TEST_WALLET: str = "client-test-faucet"
     BITCOIN_MIN_CONFIRMATIONS: int = Field(default=6, ge=1)
     BITCOIN_BROADCAST_ENABLED: bool = False
 

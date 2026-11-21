@@ -4,6 +4,7 @@ from collections.abc import Callable, Mapping
 from decimal import Decimal
 from uuid import UUID
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.config import Configs, get_config
@@ -53,8 +54,14 @@ class CryptoManager:
 
     async def get_account(self, account_id: UUID, user_id: UUID) -> Accounts:
         """Load a user-owned account or raise the domain's not-found error."""
-        account = await self.session.get(Accounts, account_id)
-        if account is None or account.user_id != user_id:
+        result = await self.session.execute(
+            select(Accounts).where(
+                Accounts.id == account_id,
+                Accounts.user_id == user_id,
+            )
+        )
+        account = result.scalar_one_or_none()
+        if account is None:
             raise AccountNotFoundError(f"Account {account_id} was not found")
         return account
 

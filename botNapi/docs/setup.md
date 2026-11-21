@@ -175,6 +175,7 @@ regtest=1
 server=1
 rpcbind=127.0.0.1
 rpcallowip=127.0.0.1
+fallbackfee=0.0002
 EOF
 else
   printf 'Keep the existing config; verify it does not expose RPC publicly.\n'
@@ -293,6 +294,12 @@ database migrations, start FastAPI, or automatically connect the vault. The
 API connects when it reads the matching network, RPC URL, wallet name, and
 cookie path from `.env`.
 
+Restart Core after adding `fallbackfee=0.0002` to `bitcoin.conf`. Regtest fee
+estimation can otherwise fail for a brand-new chain even when the wallet has
+funds. The fallback fee is only for the disposable regtest node. For
+testnet/mainnet nodes, use an appropriate fee policy and do not copy this
+regtest setting as a custody policy.
+
 To stop Core from the command line instead of the menu:
 
 ```bash
@@ -330,6 +337,25 @@ Confirm the service responds before continuing:
 ```bash
 curl -sS http://127.0.0.1:8000/api/health | jq
 ```
+
+Check the Bitcoin RPC server, network, configured `vault` wallet, and wallet
+balance using the same settings the application reads:
+
+```bash
+python client_test.py rpc-check
+```
+
+Run this from `botNapi` with its virtual environment active and `.env` loaded.
+The check is read-only. It reports an error if Bitcoin Core is stopped, the
+cookie cannot be read, the configured wallet is unavailable, or the node is
+not on regtest. This confirms RPC connectivity independently; the lifecycle
+test below also verifies the API can use the configured wallet.
+
+The API health endpoint now reports `environment`, `bitcoin_network`, and
+`bitcoin_broadcast_enabled` along with service status. The lifecycle utility
+compares these values with the local test process before it creates users or
+wallet funds. Restart Uvicorn after changing development network or broadcast
+settings because `Configs` is cached for the running process.
 
 ## 6. Register a user and create a BTC account
 
@@ -503,7 +529,92 @@ on the configured wallet retaining the relevant transaction history and does
 not resolve chain reorganizations, restore missing history, or replace
 independent node monitoring and custody controls.
 
-## 10. Creating the first administrator
+## 10. Run the five-user regtest client lifecycle test
+
+`client_test.py` is a manual, serial integration test for the local API and
+Bitcoin Core RPC. It is intentionally limited to `ENVIRONMENT=development`,
+`BITCOIN_NETWORK=regtest`, and loopback API/RPC URLs. It creates five users
+with unique test emails, logs each user in, creates one BTC account and
+deposit address per user, funds those addresses from the separate
+`BITCOIN_CLIENT_TEST_WALLET`, mines the configured confirmation depth, and
+syncs each deposit through the API. It then sends one internal ledger transfer
+from each user to the next user in a ring, verifies repeat deposit-sync doestestwall
+not credit twice, and checks the final account balances.
+
+The test creates persistent database and wallet history; it does not delete
+users, accounts, transactions, or wallets afterward. Use a disposable local
+development database and regtest node. Each run creates five new users rather
+than reusing previous test identities.
+
+First, make sure:
+
+1. The `vault` wallet is loaded in the regtest node.
+2. `BITCOIN_CLIENT_TEST_WALLET=client-test-faucet` is set in `botNapi/.env`.
+   The test utility creates this separate wallet on the same regtest node if
+   needed and loads it if it already exists.
+3. The API is running from `botNapi` with `ENVIRONMENT=development`,
+   `BITCOIN_NETWORK=regtest`, and the matching external-drive cookie path.
+4. `python client_test.py rpc-check` succeeds.
+
+Then run the no-withdrawal lifecycle first:
+
+```bash
+cd botNapi
+source .venv/bin/activate
+python client_test.py lifecycle
+```
+
+The utility asks the faucet wallet for an address, mines 101 regtest blocks
+for mature test coins, sends `0.1 BTC` to each test deposit address, and mines
+at least `BITCOIN_MIN_CONFIRMATIONS` blocks. It then calls the API to sync the
+five deposits, makes five `0.01 BTC` internal transfers, and checks each user
+has `0.1 BTC` after the transfer ring (each user sends and receives the same
+amount). The script prints the created account IDs and verified balances.
+
+### Optional: test external withdrawals
+
+Withdrawals broadcast actual transactions on the configured network. Only
+enable this for your disposable regtest node—not testnet or mainnet. Set this
+in the app's local `.env`:
+
+```dotenv
+BITCOIN_BROADCAST_ENABLED=true
+```
+
+Restart the API so it loads the setting, then run:
+
+```bash
+python client_test.py lifecycle --with-withdrawals
+```
+
+The script sends `0.005 BTC` from each user's account to a fresh address in
+the faucet wallet, retries each API request with the same idempotency key to
+verify that it does not create a second withdrawal, mines confirmation
+blocks, and checks the withdrawal txids and resulting `0.095 BTC` user
+balances. Set `BITCOIN_BROADCAST_ENABLED=false` and restart the API when done.
+Do not use a new idempotency key to retry an ambiguous withdrawal; inspect its
+status and reconcile it first.
+
+To also save a reconciliation report, provide an administrator token through
+the environment (the token is not printed or passed as a command-line
+argument):
+
+```bash
+CLIENT_TEST_ADMIN_TOKEN="$ADMIN_TOKEN" \
+  python client_test.py lifecycle --with-withdrawals
+```
+
+The report is useful for surfacing unbooked miner fees and other wallet/ledger
+differences. Current withdrawal accounting does not book fees separately, so a
+fee-related discrepancy is expected; the test does not claim that a
+reconciliation report must be clean.
+
+This is a deterministic functional lifecycle test, not a concurrent load
+benchmark and not proof of “zero issues” or production custody readiness.
+Trading/exchange orders are not implemented in the application yet; the
+scenario tests internal account-to-account transfers only.
+
+## 11. Creating the first administrator
 
 Public registration always creates a regular user. `POST /api/users` is
 administrator-only, and this repository has no public admin-bootstrap route.
@@ -520,7 +631,7 @@ Do not leave a database administration interface or SQL console exposed in
 production. Production bootstrap should be a one-time operator-controlled
 procedure with an audit trail and should be removed/disabled after use.
 
-## 11. Production deployment
+## 12. Production deployment
 
 ### Before deploying
 
@@ -646,7 +757,7 @@ orchestrator) to restart on failure, manage environment secrets, collect logs,
 and apply resource limits. No service unit or container definition is included
 in this repository. Do not run debug/reload mode in production.
 
-## 12. Release and operational checklist
+## 13. Release and operational checklist
 
 - [ ] `.env` and wallet/RPC credentials are not committed or logged.
 - [ ] DB and Bitcoin RPC are private, authenticated, and reachable only by
