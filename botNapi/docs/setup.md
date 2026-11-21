@@ -8,7 +8,9 @@ remain.
 For code architecture and route behavior, also see
 [core.md](./core.md), [crypto.md](./crypto.md),
 [config.md](./config.md), [database.md](./database.md), and
-[security.md](./security.md).
+[security.md](./security.md). For the complete prioritized list of
+mainnet custody blockers, launch requirements, and release gates, see
+[mainnet-readiness.md](../todo/mainnet-readiness.md).
 
 ## What this repository currently provides
 

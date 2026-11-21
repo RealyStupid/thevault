@@ -24,12 +24,14 @@ and much more!
 - [Security](./botNapi/docs/security.md)
 - [Logging](./botNapi/docs/logging.md)
 - [Custodial crypto and ledger](./botNapi/docs/crypto.md)
+- [Mainnet readiness: required work and release gates](./botNapi/todo/mainnet-readiness.md)
 
 ### things we need to do rn:
 |tasks|description|status|
 |-|-|-|
-|hookup database|obviously we need to hook up a database for the bot and crypto and such|started, not complete|
-|make accounts|a way to create accounts on the website|[X]|
-|crypto core|a core component allowing the creation of wallets, sending, recieving, and so much more|[X]|
-|send/recieve| send and recieve money to the wallets|[X]|
-|tipping|Through discord itself, send crypto to users|[X]|
+|hookup database|obviously we need to hook up a database for the bot and crypto and such|started, not complete, close to finishing|
+|make accounts|a way to create accounts on the website|mostly there|
+|crypto core|a core component allowing the creation of wallets, sending, recieving, and so much more|somewhat done but not at all|
+|strict kyc and AML|needed for compliance|not there at all|
+|send/recieve| send and recieve money to the wallets|mostly there|
+|tipping|Through discord itself, send crypto to users|[nope not yet]|
