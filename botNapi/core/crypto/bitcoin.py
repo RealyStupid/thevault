@@ -36,7 +36,12 @@ _SATOSHI = Decimal("0.00000001")
 
 
 class BitcoinManager:
-    """Apply Bitcoin-specific network rules before using the shared ledger."""
+    """Coordinate Bitcoin Core operations with the shared accounting ledger.
+
+    The manager owns Bitcoin-specific validation and translates chain events
+    into ledger transactions. It does not own HTTP concerns; API routes control
+    authentication and request/response formatting.
+    """
 
     def __init__(
         self,
@@ -45,8 +50,17 @@ class BitcoinManager:
         config: Configs | None = None,
         adapter: ChainAdapter | None = None,
     ):
+        """Create a manager for one request and one configured Bitcoin network.
+
+        ``adapter`` is a protocol-based seam: production defaults to a
+        ``BitcoinCoreAdapter``, while tests may inject a fake chain provider.
+        The same SQLAlchemy session is shared with the ledger service so
+        related database writes participate in the caller's transaction.
+        """
         self.session = session
         self.config = config or get_config()
+        # Depend on the provider contract rather than a concrete RPC class so
+        # chain behavior can be substituted in tests without changing policy.
         self.adapter = adapter or BitcoinCoreAdapter(self.config)
         self.ledger = LedgerService(session)
 
@@ -58,7 +72,12 @@ class BitcoinManager:
             )
 
     async def create_deposit_address(self, account: Accounts) -> CryptoAddresses:
-        """Generate and persist a fresh Bitcoin deposit address for an account."""
+        """Generate a fresh wallet address and associate it with an account.
+
+        The account must be BTC on the configured network. Bitcoin Core creates
+        the address first; the database row then records its user, account,
+        asset, and network. The caller commits the flushed row.
+        """
         self._validate_account(account)
         address = await self.adapter.new_deposit_address(
             f"vault-account-{account.id}"
@@ -79,8 +98,17 @@ class BitcoinManager:
         return await self.adapter.validate_address(address)
 
     async def sync_confirmed_deposits(self, user_id: UUID) -> list[Transactions]:
-        """Credit each previously unseen receive output after configured confirms."""
+        """Credit known receive outputs after the configured confirmation depth.
+
+        This method scans the provider's wallet history, selects receive entries
+        for addresses owned by ``user_id``, validates the required chain
+        metadata, and skips outpoints already present in the ledger. Each new
+        output creates a balanced user-credit/system-clearing debit. The caller
+        commits the resulting database work.
+        """
         entries = await self.adapter.list_transactions()
+        # Restrict the address map to this user and the currently configured
+        # network so wallet history cannot credit an unrelated account.
         address_result = await self.session.execute(
             select(CryptoAddresses).where(
                 CryptoAddresses.user_id == user_id,
@@ -93,6 +121,7 @@ class BitcoinManager:
         created: list[Transactions] = []
 
         for entry in entries:
+            # Wallet history also contains sends and non-deposit records.
             if entry.get("category") != "receive":
                 continue
             confirmations = entry.get("confirmations")
@@ -119,6 +148,8 @@ class BitcoinManager:
             if amount <= 0:
                 continue
 
+            # The chain-output uniqueness constraint is the durable duplicate
+            # guard; this lookup avoids constructing an already-known journal.
             existing = await self.session.execute(
                 select(Transactions.id).where(
                     Transactions.asset == "BTC",
@@ -133,6 +164,8 @@ class BitcoinManager:
             system_account = await self.ledger.get_system_account(
                 "BTC", self.config.BITCOIN_NETWORK
             )
+            # A deposit increases the customer's liability and offsets it in
+            # the system clearing account, keeping the journal balanced.
             created.append(
                 await create_transaction(
                     self.session,
@@ -159,7 +192,14 @@ class BitcoinManager:
         destination: str,
         idempotency_key: str,
     ) -> Transactions:
-        """Reserve user balance durably before any external Bitcoin broadcast."""
+        """Create and commit a customer-balance reservation for a withdrawal.
+
+        Amounts must be positive, no larger than Bitcoin's maximum supply, and
+        exactly representable in whole satoshis. The transaction debits the
+        customer and credits the system clearing account. Committing before
+        the external RPC call ensures the reservation survives a process or
+        network failure during broadcasting.
+        """
         self._validate_account(account)
         if (
             amount <= 0
@@ -196,7 +236,14 @@ class BitcoinManager:
         amount: Decimal,
         destination: str,
     ) -> Transactions:
-        """Broadcast a reserved withdrawal and persist its returned chain ID."""
+        """Broadcast a previously reserved withdrawal and save its txid.
+
+        A provider error marks the reservation ``needs_review`` and commits
+        that status before the error is propagated. This preserves the debit
+        because a transport failure can be ambiguous: the node may have
+        accepted the transaction even if the response did not reach this
+        process.
+        """
         try:
             record.blockchain_tx_hash = await self.adapter.send_to_address(
                 destination, float(amount)
@@ -211,10 +258,19 @@ class BitcoinManager:
         return record
 
     async def reconcile(self, initiated_by_user_id: UUID) -> ReconciliationReport:
-        """Compare wallet activity, customer liabilities, and cached ledger balances."""
+        """Build and persist a read-only wallet/ledger comparison.
+
+        The method collects wallet activity and balances, journal-derived
+        account balances, transaction totals, and known deposit addresses.
+        The pure report builder compares these snapshots; this method saves
+        the resulting report and initiator but does not repair accounting
+        records or change transaction statuses.
+        """
         wallet_entries = await self.adapter.list_transactions()
         wallet_balances = await self.adapter.get_balance_summary()
 
+        # Include every BTC account on this network, including clearing
+        # accounts, so cached balances can be checked against their journal.
         account_result = await self.session.execute(
             select(Accounts).where(
                 Accounts.asset == "BTC",
@@ -223,6 +279,8 @@ class BitcoinManager:
         )
         account_rows = list(account_result.scalars().all())
         account_ids = {account.id for account in account_rows}
+        # Journal sums are the accounting source of truth; balance_cache is a
+        # denormalized value that is checked against those sums.
         line_result = await self.session.execute(
             select(
                 TransactionLines.account_id,
@@ -254,6 +312,8 @@ class BitcoinManager:
         )
         transaction_totals: dict[UUID, Decimal] = {}
         transaction_line_counts: dict[UUID, int] = {}
+        # Separate totals and line counts identify both unbalanced transactions
+        # and headers with too few journal lines.
         for transaction_id, amount, line_count in transaction_totals_result.all():
             transaction_totals[transaction_id] = Decimal(str(amount))
             transaction_line_counts[transaction_id] = line_count
@@ -300,6 +360,8 @@ class BitcoinManager:
         )
         transaction_rows: dict[UUID, Transactions] = {}
         transaction_amounts: dict[UUID, Decimal] = {}
+        # Reconciliation compares customer-facing amounts, excluding the
+        # balancing line posted to a system account.
         for transaction, line_amount, is_system in transaction_result.all():
             transaction_rows[transaction.id] = transaction
             transaction_amounts.setdefault(transaction.id, Decimal("0"))
@@ -352,6 +414,8 @@ class BitcoinManager:
         )
         self.session.add(run)
         await self.session.flush()
+        # Assign the generated run ID into the report before storing its JSON
+        # snapshot, so the returned and persisted reports refer to the same run.
         report.run_id = run.id
         run.report = report.model_dump(mode="json")
         await self.session.flush()

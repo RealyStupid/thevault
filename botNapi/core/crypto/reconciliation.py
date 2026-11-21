@@ -1,4 +1,9 @@
-"""Build read-only reconciliation reports from wallet and ledger snapshots."""
+"""Build read-only discrepancy reports from wallet and ledger snapshots.
+
+The data classes represent already-collected facts. The report builder is a
+pure comparison step: it classifies inconsistencies but never changes wallet
+state, ledger rows, account balances, or transaction statuses.
+"""
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -11,7 +16,11 @@ from pydantic import BaseModel
 
 @dataclass(frozen=True, slots=True)
 class LedgerAccountSnapshot:
-    """Cached and journal-derived balances for one asset account."""
+    """Cached and journal-derived balances for one asset account.
+
+    Comparing these values detects drift in the denormalized balance cache;
+    ``ledger_balance`` is derived from the signed journal lines.
+    """
 
     account_id: UUID
     is_system: bool
@@ -21,7 +30,11 @@ class LedgerAccountSnapshot:
 
 @dataclass(frozen=True, slots=True)
 class LedgerChainTransaction:
-    """Chain-linked amount and metadata recorded by the internal ledger."""
+    """Chain-linked amount and metadata recorded by the internal ledger.
+
+    ``amount`` is the customer-facing deposit or withdrawal amount, not the
+    sum of all journal lines (which should net to zero).
+    """
 
     transaction_id: UUID
     tx_type: str
@@ -32,7 +45,11 @@ class LedgerChainTransaction:
 
 
 class ReconciliationIssue(BaseModel):
-    """A check result that requires operator attention."""
+    """One classified discrepancy, with optional ledger/chain identifiers.
+
+    ``expected_amount`` and ``observed_amount`` are populated when the
+    comparison has meaningful numeric values to show an operator.
+    """
 
     code: str
     severity: Literal["warning", "critical"]
@@ -46,7 +63,12 @@ class ReconciliationIssue(BaseModel):
 
 
 class ReconciliationReport(BaseModel):
-    """Persistable summary of one point-in-time asset reconciliation."""
+    """Persistable summary of one point-in-time asset reconciliation.
+
+    ``coverage_surplus`` compares trusted wallet BTC to customer liabilities;
+    it is a snapshot metric, not by itself proof of solvency or complete wallet
+    history.
+    """
 
     run_id: UUID | None = None
     asset: str
@@ -68,7 +90,12 @@ class ReconciliationReport(BaseModel):
 
 
 def _decimal(value: object) -> Decimal | None:
-    """Convert JSON numeric values without introducing binary-float math."""
+    """Convert a JSON number into a finite Decimal, or report invalid input.
+
+    Booleans are explicitly rejected even though ``bool`` subclasses ``int``.
+    Converting through ``str`` avoids importing a float's binary expansion
+    into the report's decimal comparisons.
+    """
     if isinstance(value, bool) or not isinstance(value, (int, float, str, Decimal)):
         return None
     try:
@@ -90,10 +117,18 @@ def build_bitcoin_reconciliation_report(
     wallet_entries: list[dict[str, object]],
     wallet_balances: dict[str, Decimal],
 ) -> ReconciliationReport:
-    """Compare BTC account journals and chain-linked entries without mutating them."""
+    """Compare ledger, wallet history, and balances without mutating either.
+
+    The input lists are snapshots gathered by the manager. The builder checks
+    account caches, journal balance, recognized deposit outputs, withdrawals,
+    wallet fees, and customer-liability coverage. It returns critical issues
+    and warnings in a report; persistence and any operator remediation belong
+    to the caller.
+    """
     issues: list[ReconciliationIssue] = []
     zero = Decimal("0")
 
+    # First verify internal accounting invariants independently of chain data.
     for account in accounts:
         if account.cached_balance != account.ledger_balance:
             issues.append(
@@ -144,6 +179,8 @@ def build_bitcoin_reconciliation_report(
                 )
             )
 
+    # Index wallet-side activity by chain identity so it can be matched to
+    # ledger records without depending on the order returned by Bitcoin Core.
     chain_deposits: dict[tuple[str, int], tuple[Decimal, int]] = {}
     chain_withdrawals: dict[str, Decimal] = {}
     wallet_fees: dict[str, Decimal] = {}
@@ -164,6 +201,8 @@ def build_bitcoin_reconciliation_report(
             continue
 
         if category == "receive":
+            # Only receive outputs sent to an address tracked by this vault are
+            # customer deposit candidates for this report.
             address = entry.get("address")
             if not isinstance(address, str) or address not in deposit_addresses:
                 continue
@@ -207,6 +246,8 @@ def build_bitcoin_reconciliation_report(
             continue
 
         if category == "send":
+            # A transaction may have multiple wallet send entries; sum the
+            # outgoing amounts by txid before comparing with the ledger.
             amount = _decimal(entry.get("amount"))
             if amount is None or amount >= zero:
                 issues.append(
@@ -225,6 +266,8 @@ def build_bitcoin_reconciliation_report(
             if fee is not None and fee != zero:
                 wallet_fees.setdefault(tx_hash, abs(fee))
 
+    # Build matching indexes from the persisted ledger snapshot. Deposits are
+    # identified by txid/vout; withdrawals are matched by the returned txid.
     ledger_deposits: dict[
         tuple[str, int], list[LedgerChainTransaction]
     ] = {}
@@ -416,6 +459,8 @@ def build_bitcoin_reconciliation_report(
                 )
             )
 
+    # Pending and immature coins are reported but excluded from conservative
+    # coverage; only the trusted wallet balance is compared with liabilities.
     trusted = wallet_balances["trusted"]
     pending = wallet_balances["untrusted_pending"]
     immature = wallet_balances["immature"]

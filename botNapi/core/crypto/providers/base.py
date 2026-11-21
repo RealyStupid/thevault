@@ -1,4 +1,9 @@
-"""Structural interface for chain-provider implementations."""
+"""Structural interfaces for asset managers and chain-provider adapters.
+
+Protocols describe the methods callers rely on without requiring concrete
+inheritance. This lets a manager use a production RPC adapter or a test
+double with the same method shape.
+"""
 
 from decimal import Decimal
 from typing import TYPE_CHECKING, Protocol
@@ -11,7 +16,12 @@ if TYPE_CHECKING:
 
 
 class AssetManager(Protocol):
-    """Operations exposed by a module that supports one blockchain asset."""
+    """Operations exposed by a module that supports one blockchain asset.
+
+    Implementations coordinate asset-specific chain rules with the shared
+    ledger. They own the higher-level workflow, while ``ChainAdapter`` below
+    provides the lower-level node/wallet operations.
+    """
 
     async def validate_destination(self, address: str) -> bool:
         """Validate an external withdrawal destination on the active network."""
@@ -50,7 +60,13 @@ class AssetManager(Protocol):
 
 
 class ChainAdapter(Protocol):
-    """Operations an asset manager may delegate to a chain provider."""
+    """Operations an asset manager may delegate to a chain provider.
+
+    ``BitcoinManager`` accepts this protocol as an injected dependency. The
+    production implementation is ``BitcoinCoreAdapter``; tests can supply a
+    deterministic fake without changing deposit, withdrawal, or reconciliation
+    logic.
+    """
 
     async def new_deposit_address(self, label: str) -> str:
         """Create a fresh address controlled by the configured provider wallet."""

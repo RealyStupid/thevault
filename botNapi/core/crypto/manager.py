@@ -1,4 +1,9 @@
-"""Asset-manager registry and shared crypto-operation router."""
+"""Asset-manager registry and shared crypto-operation router.
+
+This layer chooses an asset-specific implementation while keeping account
+ownership checks and internal transfers common to all registered assets.
+Bitcoin is the only manager registered by default at present.
+"""
 
 from collections.abc import Callable, Mapping
 from decimal import Decimal
@@ -25,7 +30,11 @@ AssetManagerFactory = Callable[[AsyncSession, Configs], AssetManager]
 
 
 def _bitcoin_manager(session: AsyncSession, config: Configs) -> AssetManager:
-    """Construct the Bitcoin-specific implementation for the BTC asset code."""
+    """Construct the Bitcoin-specific implementation for the BTC asset code.
+
+    The factory has the same signature as ``AssetManagerFactory`` so the
+    registry can create a manager with the current request session and config.
+    """
     return BitcoinManager(session, config=config)
 
 
@@ -39,12 +48,22 @@ class CryptoManager:
         config: Configs | None = None,
         asset_managers: Mapping[str, AssetManagerFactory] | None = None,
     ):
+        """Bind request state and choose the asset implementation registry.
+
+        ``asset_managers`` maps normalized asset codes to factories. When no
+        mapping is supplied, the built-in registry contains BTC only.
+        """
         self.session = session
         self.config = config or get_config()
         self.asset_managers = asset_managers or {"BTC": _bitcoin_manager}
 
     def for_asset(self, asset: str) -> AssetManager:
-        """Return the registered manager or reject an unsupported asset code."""
+        """Return a fresh manager for an asset code, case-insensitively.
+
+        The returned manager shares this ``CryptoManager``'s session and
+        configuration. Unsupported codes fail explicitly rather than
+        silently selecting a default chain.
+        """
         factory = self.asset_managers.get(asset.upper())
         if factory is None:
             raise UnsupportedAssetError(
@@ -53,7 +72,11 @@ class CryptoManager:
         return factory(self.session, self.config)
 
     async def get_account(self, account_id: UUID, user_id: UUID) -> Accounts:
-        """Load a user-owned account or raise the domain's not-found error."""
+        """Load an account only when its owner matches ``user_id``.
+
+        Combining both identifiers in the query prevents an account UUID from
+        being used to access another user's balance or chain operations.
+        """
         result = await self.session.execute(
             select(Accounts).where(
                 Accounts.id == account_id,
@@ -71,7 +94,13 @@ class CryptoManager:
         destination: Accounts,
         amount: Decimal,
     ) -> Transactions:
-        """Route an internal payment to the shared balance-enforcing ledger."""
+        """Move value between customer accounts without contacting a chain.
+
+        The source receives a negative ledger line and the destination receives
+        an equal positive line. Both accounts must represent the same asset
+        and network, and system clearing accounts are excluded. The shared
+        ledger then locks the accounts and enforces the source balance.
+        """
         if source.asset != destination.asset or source.network != destination.network:
             raise InvalidLedgerTransactionError(
                 "Internal transfers require matching assets and networks"
@@ -98,5 +127,9 @@ class CryptoManager:
         asset: str,
         initiated_by_user_id: UUID,
     ) -> ReconciliationReport:
-        """Run the selected asset manager's read-only reconciliation checks."""
+        """Delegate a read-only reconciliation to the selected asset manager.
+
+        ``initiated_by_user_id`` is retained in the persisted report record so
+        an operator-triggered run has an attributable initiator.
+        """
         return await self.for_asset(asset).reconcile(initiated_by_user_id)

@@ -1,4 +1,9 @@
-"""Bitcoin Core node and wallet RPC adapter for chain operations."""
+"""Bitcoin Core node and wallet RPC adapter for chain operations.
+
+This module isolates JSON-RPC details from higher-level deposit and withdrawal
+policy. The adapter validates responses and network selection but leaves
+account ownership, ledger entries, and API error formatting to its callers.
+"""
 
 import asyncio
 from decimal import Decimal, InvalidOperation
@@ -12,8 +17,15 @@ from core.crypto.exceptions import BitcoinBackendError
 
 
 class BitcoinCoreAdapter:
-    """Call a configured Bitcoin Core wallet without handling private keys here."""
+    """Implement chain operations through Bitcoin Core's JSON-RPC interface.
 
+    The adapter handles RPC URLs, authentication, response validation, and
+    configured-network checks. Signing remains inside the configured Bitcoin
+    Core wallet; this class does not load or store private keys.
+    """
+
+    # Bitcoin Core reports "main" for its mainnet chain; the other configured
+    # network names match Core's getblockchaininfo response.
     _CHAIN_NAMES = {
         "mainnet": "main",
         "testnet": "test",
@@ -22,16 +34,26 @@ class BitcoinCoreAdapter:
     }
 
     def __init__(self, config: Configs | None = None):
+        """Use injected settings or load the process-wide application config."""
         self.config = config or get_config()
 
     def _wallet_url(self, wallet: str | None = None) -> str:
-        """Build a wallet-scoped RPC endpoint."""
+        """Build the URL for a wallet-scoped RPC call.
+
+        The wallet name is URL-escaped as one path component so special
+        characters cannot change the endpoint path.
+        """
         base_url = self.config.BITCOIN_RPC_URL.rstrip("/")
         wallet_name = quote(wallet or self.config.BITCOIN_RPC_WALLET, safe="")
         return f"{base_url}/wallet/{wallet_name}"
 
     async def _auth(self) -> aiohttp.BasicAuth:
-        """Load cookie-file authentication or explicit RPC username/password."""
+        """Return HTTP Basic authentication using the configured credential source.
+
+        A cookie file takes precedence over explicit credentials and is read
+        off the event loop because file access can block. If no valid cookie
+        or complete username/password pair is configured, fail explicitly.
+        """
         if self.config.BITCOIN_RPC_COOKIE_FILE:
             try:
                 cookie = await asyncio.to_thread(
@@ -62,7 +84,15 @@ class BitcoinCoreAdapter:
         method: str,
         params: tuple[object, ...],
     ) -> object:
-        """Invoke an RPC endpoint and surface transport and RPC errors."""
+        """POST one JSON-RPC request and validate its transport/result envelope.
+
+        The 30-second timeout bounds a single request. HTTP/transport failures,
+        invalid JSON/response envelopes, and Bitcoin Core's JSON-RPC error
+        object become ``BitcoinBackendError`` instances for the manager/API to
+        handle. Successful method-specific result validation happens in the
+        calling adapter method. Error messages identify the RPC method but do
+        not include credentials.
+        """
         auth = await self._auth()
         timeout = aiohttp.ClientTimeout(total=30)
         try:
@@ -102,7 +132,7 @@ class BitcoinCoreAdapter:
         return payload.get("result")
 
     async def call(self, method: str, *params: object) -> object:
-        """Invoke the configured wallet RPC endpoint."""
+        """Invoke a wallet RPC method against the configured default wallet."""
         return await self.call_wallet(
             self.config.BITCOIN_RPC_WALLET,
             method,
@@ -110,7 +140,7 @@ class BitcoinCoreAdapter:
         )
 
     async def call_node(self, method: str, *params: object) -> object:
-        """Invoke node-scoped RPC methods at the base endpoint."""
+        """Invoke a node-level RPC method at the base URL, outside a wallet path."""
         return await self._call_url(
             self.config.BITCOIN_RPC_URL.rstrip("/"),
             method,
@@ -123,7 +153,7 @@ class BitcoinCoreAdapter:
         method: str,
         *params: object,
     ) -> object:
-        """Invoke wallet-scoped RPC for the named loaded wallet."""
+        """Invoke a wallet-level RPC method for the named loaded wallet."""
         return await self._call_url(
             self._wallet_url(wallet),
             method,
@@ -131,7 +161,13 @@ class BitcoinCoreAdapter:
         )
 
     async def verify_network(self) -> None:
-        """Refuse chain operations if the node is on a different configured network."""
+        """Require Bitcoin Core's reported chain to match application config.
+
+        This check detects a common misconfiguration, such as pointing an
+        application configured for mainnet at a regtest node. It does not
+        establish that the node is fully synchronized or that its wallet is
+        healthy.
+        """
         info = await self.call_node("getblockchaininfo")
         if not isinstance(info, dict):
             raise BitcoinBackendError("Bitcoin Core returned invalid blockchain info")
@@ -143,7 +179,11 @@ class BitcoinCoreAdapter:
             )
 
     async def new_deposit_address(self, label: str) -> str:
-        """Ask the selected wallet for a fresh native-segwit deposit address."""
+        """Ask the selected wallet for a fresh native-SegWit address.
+
+        Network validation is performed first; the result must be a string
+        before it is returned to the manager for persistence.
+        """
         await self.verify_network()
         address = await self.call("getnewaddress", label, "bech32")
         if not isinstance(address, str):
@@ -151,13 +191,23 @@ class BitcoinCoreAdapter:
         return address
 
     async def validate_address(self, address: str) -> bool:
-        """Check that the configured node recognizes the destination address."""
+        """Check whether Bitcoin Core recognizes the address as valid.
+
+        This verifies syntax and network compatibility as understood by the
+        selected node; it does not prove that the address belongs to a
+        particular person.
+        """
         await self.verify_network()
         result = await self.call("validateaddress", address)
         return isinstance(result, dict) and result.get("isvalid") is True
 
     async def list_transactions(self) -> list[dict[str, object]]:
-        """Read wallet transaction entries in pages for confirmed-deposit scanning."""
+        """Read wallet transaction entries in bounded RPC pages.
+
+        ``listtransactions`` returns newest records first and accepts an offset.
+        The loop advances by the fixed page size until Core returns a short
+        page; entries that are not JSON objects are excluded from the result.
+        """
         await self.verify_network()
         entries: list[dict[str, object]] = []
         skip = 0
@@ -173,7 +223,13 @@ class BitcoinCoreAdapter:
             skip += page_size
 
     async def get_balance_summary(self) -> dict[str, Decimal]:
-        """Read confirmed, unconfirmed, and immature BTC wallet balances."""
+        """Return Core's trusted, pending, and immature wallet balances.
+
+        Numeric JSON values are converted through their string representation
+        into ``Decimal`` to avoid adding binary-float error to accounting
+        comparisons. Negative, non-finite, boolean, or malformed values are
+        rejected.
+        """
         await self.verify_network()
         result = await self.call("getbalances")
         if not isinstance(result, dict) or not isinstance(result.get("mine"), dict):
@@ -200,7 +256,12 @@ class BitcoinCoreAdapter:
         return balances
 
     async def send_to_address(self, address: str, amount_btc: float) -> str:
-        """Broadcast a withdrawal through the wallet only when explicitly enabled."""
+        """Send BTC with the configured wallet when broadcasting is enabled.
+
+        The adapter checks the feature flag, configured chain, and destination
+        validity before calling ``sendtoaddress``. A returned string is the
+        wallet's transaction ID; it does not mean the transaction is confirmed.
+        """
         if not self.config.BITCOIN_BROADCAST_ENABLED:
             raise BitcoinBackendError(
                 "Bitcoin withdrawal broadcasting is disabled by configuration"

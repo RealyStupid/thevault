@@ -1,4 +1,10 @@
-"""Public ledger operations shared by API routes and other application code."""
+"""Public facade for shared ledger operations.
+
+Callers provide the active request's SQLAlchemy session and domain transaction.
+This module deliberately leaves commit/rollback ownership to the caller (or
+the request-scoped database dependency), so a caller can compose ledger work
+with other database changes in one transaction.
+"""
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,7 +26,14 @@ async def create_transaction(
     idempotency_key: str | None = None,
     destination: str | None = None,
 ) -> Transactions:
-    """Validate and stage a balanced transaction in the request's DB session."""
+    """Validate and stage a balanced transaction in the request's DB session.
+
+    The service checks account membership, asset/network agreement, and
+    available customer balances, updates cached balances, and flushes the
+    transaction header and signed lines. ``flush`` sends pending changes to
+    the database but does not commit them; the caller retains transaction
+    control. Optional chain and retry metadata are passed through unchanged.
+    """
     return await LedgerService(session).create_transaction(
         tx_type,
         tx,

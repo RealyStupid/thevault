@@ -1,4 +1,8 @@
-"""Database-backed validation and creation for double-entry ledger records."""
+"""Database-backed validation and creation for double-entry ledger records.
+
+This service stages journal transactions and cached account-balance updates
+inside the caller's SQLAlchemy session. It does not own the commit boundary.
+"""
 
 from decimal import Decimal
 from uuid import UUID
@@ -17,14 +21,23 @@ from models import Accounts, TransactionLines, Transactions
 
 
 class LedgerService:
-    """Apply ledger rules and stage transaction rows using one async session."""
+    """Apply shared accounting rules using one async SQLAlchemy session.
+
+    Methods flush records but do not commit. The route or higher-level
+    operation owns the transaction boundary.
+    """
 
     def __init__(self, session: AsyncSession):
-        """Keep the request-scoped session used by all ledger database work."""
+        """Keep the request-scoped session used for all ledger database work."""
         self.session = session
 
     def validate(self, tx: LedgerTransaction) -> None:
-        """Require at least two account lines and signed amounts summing to zero."""
+        """Require a nontrivial journal whose signed amounts sum exactly to zero.
+
+        Decimal arithmetic is used so this equality check is exact for values
+        supplied to the ledger. Account existence and balance checks happen
+        later, once the affected rows have been locked.
+        """
         if len(tx.lines) < 2:
             raise InvalidLedgerTransactionError(
                 "A ledger transaction must contain at least two account lines"
@@ -35,7 +48,13 @@ class LedgerService:
             raise LedgerUnbalancedError(f"Transaction unbalanced: {total}")
 
     async def get_system_account(self, asset: str, network: str) -> Accounts:
-        """Return or stage the single clearing account for an asset and network."""
+        """Find or stage the clearing account for one asset/network pair.
+
+        Existing rows are locked for updates. If none exists, a zero-balance
+        system account is added and flushed so its ID can be used immediately.
+        The database uniqueness index is the final guard against duplicate
+        system accounts.
+        """
         result = await self.session.execute(
             select(Accounts)
             .where(
@@ -72,9 +91,18 @@ class LedgerService:
         idempotency_key: str | None = None,
         destination: str | None = None,
     ) -> Transactions:
-        """Lock affected accounts, validate balances, and stage a balanced event."""
+        """Lock accounts, validate the journal, update caches, and flush rows.
+
+        Account locks are acquired in sorted UUID order to make concurrent
+        operations use current balances and reduce deadlock risk. Repeated
+        lines for one account are netted for the balance check, while the
+        original signed lines are retained in the journal. This method does
+        not commit the session.
+        """
         self.validate(tx)
 
+        # Stable lock ordering reduces deadlocks when two transfers touch the
+        # same accounts in opposite source/destination order.
         account_ids = {line.account_id for line in tx.lines}
         result = await self.session.execute(
             select(Accounts)
@@ -92,6 +120,8 @@ class LedgerService:
             )
             raise AccountNotFoundError(f"Ledger account(s) not found: {missing}")
 
+        # A transaction may contain multiple lines for one account. Check the
+        # resulting net change once per account, after validating asset/network.
         line_totals: dict[UUID, Decimal] = {}
         for line in tx.lines:
             account = accounts[line.account_id]
@@ -103,6 +133,8 @@ class LedgerService:
                 line_totals.get(line.account_id, Decimal("0")) + line.amount
             )
 
+        # Update the cached balance in the same DB transaction as the journal
+        # insert so a successful commit cannot persist only one representation.
         for account_id, amount in line_totals.items():
             account = accounts[account_id]
             new_balance = (account.balance_cache or Decimal("0")) + amount
