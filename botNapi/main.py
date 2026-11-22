@@ -7,6 +7,7 @@
 import asyncio
 import os
 import logging
+from pathlib import Path
 from time import perf_counter
 from core.config import get_config
 from core.database import engine
@@ -73,7 +74,7 @@ def _format_config_for_logging(settings) -> str:
             secret = str(value)
             displayed = "<unset>" if not secret else "<set; redacted>"
         elif name == "ALLOWED_ORIGINS":
-            displayed = repr(value)
+            pass
         else:
             displayed = repr(value)
         lines.append(f"  {name:<34} {displayed}")
@@ -133,6 +134,25 @@ class MyBot(commands.Bot):
 # ------- FastAPI ------- 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # production safeguard check
+    if config.ENVIRONMENT.lower() == "production":
+        env_path = Path(".env").resolve()
+        errors = []
+        
+        if config.DEBUG is True:
+            errors.append("  DEBUG=true (DEBUG cannot be True in production)")
+        if not config.API_ENABLED:
+            errors.append("  API_ENABLED=false (API must be enabled in production)")
+        if config.BOT_ENABLED:
+            errors.append("  BOT_ENABLED=true (Bot must be disabled in production unless separately deployed)")
+            
+        if errors:
+            apiLogger.error(
+                f'\nFile "{env_path}" has invalid production configurations:\n' +
+                "\n".join(errors)
+            )
+        os._exit(1)
+
     bot: MyBot | None = None
     bot_task: asyncio.Task[None] | None = None
 

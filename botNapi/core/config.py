@@ -24,7 +24,7 @@ class Configs(BaseSettings):
     REFRESH_TOKEN_EXPIRE_DAYS: int = 30
 
     # App
-    ENVIRONMENT: str = "development"
+    ENVIRONMENT: Literal["development", "production"] = "development"
     DEBUG: bool = False
     APP_NAME: str = "The Vault"
     APP_VERSION: str = "1.0.0"
