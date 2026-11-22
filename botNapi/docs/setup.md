@@ -266,18 +266,18 @@ the same datadir.
 From the repository's `botNapi` directory, start the manager with:
 
 ```bash
-python3 crypto/bitcoin/bitcoin_manager.py
+python3 tools/bitcoin/bitcoin_manager.py
 ```
 
 The legacy `docs/start-regtest.sh` entry point launches the same manager. It
 only uses Bitcoin Core binaries installed under
-`crypto/bitcoin/core/`; it does not use external `PATH` or
+`tools/bitcoin/core/`; it does not use external `PATH` or
 `BITCOIN_CORE_BIN` installations. If its local binaries are absent or invalid,
 it offers to install the latest official Linux release.
 
 The manager uses the host's existing `gpg` executable (it does not install a
 system package), but keeps GPG's home, keyring, agent state, temporary files,
-and downloaded signer key under `crypto/bitcoin/.gpg/`; it also ignores the
+and downloaded signer key under `tools/bitcoin/.gpg/`; it also ignores the
 host's GPG configuration. The GPG executable itself must already be available
 on the host; the manager does not install or copy it. On first install it
 fetches the Bitcoin Core `fanquake` signer key
@@ -286,14 +286,14 @@ against the pin in the manager before importing it. It then verifies the
 signed `SHA256SUMS` and archive digest before installation. It does not read
 or write `~/.gnupg` or use `BITCOIN_CORE_GPG_KEYRING`. The downloaded Core
 release and all installer scratch files remain under
-`crypto/bitcoin/core/`; existing external binaries and chain data are never
+`tools/bitcoin/core/`; existing external binaries and chain data are never
 removed.
 
 Use **Select or create chain** to set up separate `regtest`, `testnet`,
 `mainnet`, or `signet` data directories. By default chain data is stored under
-`crypto/bitcoin/chain/<name>`; only when explicitly selected can it use a
+`tools/bitcoin/chain/<name>`; only when explicitly selected can it use a
 custom directory outside `botNapi`. The chain registry always stays at
-`crypto/bitcoin/chains.json`. The manager keeps RPC and peer listeners bound
+`tools/bitcoin/chains.json`. The manager keeps RPC and peer listeners bound
 to loopback and assigns non-conflicting RPC and peer ports to each chain. The
 selected RPC port is shown in the chain list; use it in `BITCOIN_RPC_URL` when
 connecting the API. Nodes use Bitcoin Core's local cookie authentication.
