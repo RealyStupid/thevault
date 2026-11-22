@@ -34,3 +34,4 @@ and much more!
 |strict kyc and AML|needed for compliance|not there at all|
 |send/recieve| send and recieve money to the wallets|mostly there|
 |tipping|Through discord itself, send crypto to users|[nope not yet]|
+|frontend|yea a full next.js frontend|nope not at all gng|
