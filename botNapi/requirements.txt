@@ -25,6 +25,7 @@ MarkupSafe==3.0.4
 multidict==7.2.1
 opentelemetry-api==1.45.2
 propcache==0.5.4
+psycopg==3.3.9
 pwdlib==0.4.2
 pyasn1==0.6.5
 pycparser==3.12
