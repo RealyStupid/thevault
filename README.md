@@ -1,5 +1,5 @@
 # The Vault
-A custodial wallet website and discord bot made to manage your cryptocurrency!
+A custodial wallet website made to manage your cryptocurrency!
 
 ### Things you can do:
 - creating accounts/wallets
@@ -7,7 +7,6 @@ A custodial wallet website and discord bot made to manage your cryptocurrency!
 - tip each other through discord!
 - escrow
 - ensure security
-- allow discord mods to create giveaways
 - instant swapping! turning one crypto into another
 - status tracker, price alerts, and much more
 - a practice "paper trade" mode for people who want to test out the bot without losing any real money!
@@ -17,14 +16,14 @@ A custodial wallet website and discord bot made to manage your cryptocurrency!
 and much more!
 
 ### Developer documentation
-- [Local and production setup tutorial](./botNapi/docs/setup.md)
-- [Core modules and architecture](./botNapi/docs/core.md)
-- [Configuration](./botNapi/docs/config.md)
-- [Database](./botNapi/docs/database.md)
-- [Security](./botNapi/docs/security.md)
-- [Logging](./botNapi/docs/logging.md)
-- [Custodial crypto and ledger](./botNapi/docs/crypto.md)
-- [Mainnet readiness: required work and release gates](./botNapi/todo/mainnet-readiness.md)
+- [Local and production setup tutorial](./api/docs/setup.md)
+- [Core modules and architecture](./api/docs/core.md)
+- [Configuration](./api/docs/config.md)
+- [Database](./api/docs/database.md)
+- [Security](./api/docs/security.md)
+- [Logging](./api/docs/logging.md)
+- [Custodial crypto and ledger](./api/docs/crypto.md)
+- [Mainnet readiness: required work and release gates](./api/todo/mainnet-readiness.md)
 
 ### things we need to do rn:
 |tasks|description|status|
