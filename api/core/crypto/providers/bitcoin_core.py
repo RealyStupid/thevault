@@ -171,12 +171,33 @@ class BitcoinCoreAdapter:
         info = await self.call_node("getblockchaininfo")
         if not isinstance(info, dict):
             raise BitcoinBackendError("Bitcoin Core returned invalid blockchain info")
+
+        # verify the chain name
         expected = self._CHAIN_NAMES[self.config.BITCOIN_NETWORK]
         if info.get("chain") != expected:
             raise BitcoinBackendError(
                 f"Bitcoin Core is on '{info.get('chain')}', "
                 f"but BITCOIN_NETWORK is '{self.config.BITCOIN_NETWORK}'"
             )
+
+        # verify sync
+        if info.get("initialblockdownload") is True:
+            raise BitcoinBackendError(
+                "Bitcoin Core is still synchronizing..."
+            )
+
+        # Ensure latest block isn't stale/ancient
+        if self._CHAIN_NAMES[self.config.BITCOIN_NETWORK] != "regtest":
+            import time
+            block_time = info.get("mediantime", info.get("time", 0))
+            current_time = time.time()
+            max_staleness_seconds = 4 * 3600 # 4 hour tolerance
+
+            if (current_time - block_time) > max_staleness_seconds:
+                raise BitcoinBackendError(
+                    f"Bitcoin Core node tip is stale. Latest block time is "
+                    f"{int((current_time - block_time) / 60)} minutes old."
+                )
 
     async def new_deposit_address(self, label: str) -> str:
         """Ask the selected wallet for a fresh native-SegWit address.
