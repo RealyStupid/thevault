@@ -61,10 +61,10 @@ Production startup must fail before serving routes unless all required
 conditions are met.
 
 - [X] Require an explicit production environment and reject `DEBUG=true`.
-- [x] Require `API_ENABLED=true`; require
+- [X] Require `API_ENABLED=true`; require
   `BOT_ENABLED=false` unless the bot is separately designed, deployed, and
   reviewed.
-- [ ] Require `BITCOIN_NETWORK=mainnet` in the mainnet release. Verify the
+- [X] Require `BITCOIN_NETWORK=mainnet` in the mainnet release. Verify the
   connected node reports Bitcoin Core chain `"main"` before any address,
   deposit, withdrawal, or reconciliation operation. Check node synchronization
   and tip freshness as well; the adapter currently checks the network name but
@@ -73,7 +73,7 @@ conditions are met.
   safeguard until the withdrawal design below is approved. Enabling it must
   require a deliberate, audited operational change—not just an environment
   typo.
-- [ ] Reject source-code defaults and placeholders for the database URL,
+- [X] Reject source-code defaults and placeholders for the database URL,
   JWT secret, RPC configuration, wallet name, and allowed origins. The current
   config has a built-in local database URL and development JWT secret.
 - [ ] Require a high-entropy secret from an approved secrets manager. A

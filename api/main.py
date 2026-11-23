@@ -94,14 +94,27 @@ async def lifespan(app: FastAPI):
         errors = []
         
         if config.DEBUG is True:
-            errors.append("  DEBUG=true (DEBUG cannot be True in production)")
-            
+            errors.append("  - DEBUG=true (DEBUG cannot be True in production)")
+
+        if config.SECRET_KEY == "insecure-dev-secret-change-me":
+            errors.append("  - SECRET_KEY is set to the default development value")
+
+        if len(config.SECRET_KEY) < 32:
+            errors.append("  - SECRET_KEY must be at least 32 characters long in production")
+
+        if "localhost" in config.DATABASE_URL or "127.0.0.1" in config.DATABASE_URL:
+            errors.append("  - DATABASE_URL must not point to localhost/127.0.0.1 in production")
+
+        if "*" in config.ALLOWED_ORIGINS:
+            errors.append("  - ALLOWED_ORIGINS must not use a wildcard ('*') in production")
+
         if errors:
             apiLogger.error(
                 f'\nFile "{env_path}" has invalid production configurations:\n' +
                 "\n".join(errors)
             )
-        os._exit(1)
+            os._exit(1)
+            
 
     apiLogger.info("Begining FastAPI")
 
