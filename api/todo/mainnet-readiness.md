@@ -76,13 +76,16 @@ conditions are met.
 - [X] Reject source-code defaults and placeholders for the database URL,
   JWT secret, RPC configuration, wallet name, and allowed origins. The current
   config has a built-in local database URL and development JWT secret.
-- [ ] Require a high-entropy secret from an approved secrets manager. A
+- [X/!] Require a high-entropy secret from an approved secrets manager. A
   character-count check alone does not establish entropy. Define a rotation
   procedure and a safe way to invalidate affected sessions.
-- [ ] Require exactly one valid Bitcoin RPC authentication method: readable,
+
+  **rotation is defined just need a way to make the session key switching!**
+
+- [X] Require exactly one valid Bitcoin RPC authentication method: readable,
   correctly permissioned cookie file, or a complete RPC credential pair. Fail
   at startup rather than waiting for the first customer request.
-- [ ] Validate that the configured production wallet is the approved dedicated
+- [X] Validate that the configured production wallet is the approved dedicated
   wallet and that `BITCOIN_CLIENT_TEST_WALLET` cannot be used in production.
 - [ ] Validate CORS input as a list of explicit production origins; reject
   localhost, malformed JSON values, and wildcard origins in production.

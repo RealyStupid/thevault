@@ -103,8 +103,8 @@ Consequently, configure the process before importing `main`.
 `Configs` validates declared types and the production secret/RPC URL rules. It
 does not:
 
-- connect to the database or Bitcoin Core;
-- verify credentials, wallet availability, or that migrations have run;
+- connect to the database
+- verify that migrations have run;
 - create or rotate secrets;
 - implement refresh tokens;
 - ensure network/environment combinations are operationally isolated; or

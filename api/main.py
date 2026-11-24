@@ -5,10 +5,7 @@
 """
 
 # ------- general imports -------
-import asyncio
-import os
 import logging
-from pathlib import Path
 from time import perf_counter
 from core.config import get_config
 from core.database import engine
@@ -88,34 +85,6 @@ logging.getLogger("sqlalchemy.engine").setLevel(
 # ------- FastAPI ------- 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # production safeguard check
-    if config.ENVIRONMENT.lower() == "production":
-        env_path = Path(".env").resolve()
-        errors = []
-        
-        if config.DEBUG is True:
-            errors.append("  - DEBUG=true (DEBUG cannot be True in production)")
-
-        if config.SECRET_KEY == "insecure-dev-secret-change-me":
-            errors.append("  - SECRET_KEY is set to the default development value")
-
-        if len(config.SECRET_KEY) < 32:
-            errors.append("  - SECRET_KEY must be at least 32 characters long in production")
-
-        if "localhost" in config.DATABASE_URL or "127.0.0.1" in config.DATABASE_URL:
-            errors.append("  - DATABASE_URL must not point to localhost/127.0.0.1 in production")
-
-        if "*" in config.ALLOWED_ORIGINS:
-            errors.append("  - ALLOWED_ORIGINS must not use a wildcard ('*') in production")
-
-        if errors:
-            apiLogger.error(
-                f'\nFile "{env_path}" has invalid production configurations:\n' +
-                "\n".join(errors)
-            )
-            os._exit(1)
-            
-
     apiLogger.info("Begining FastAPI")
 
     if config.DEBUG:

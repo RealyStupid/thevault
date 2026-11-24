@@ -26,6 +26,25 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
     """Compare a submitted password with its stored password hash."""
     return pwd_context.verify(plain_password, hashed_password)
 
+def get_active_secret_key() -> str:
+    """Return the primary secret key used for signing new tokens."""
+    return get_config().SECRET_KEY
+
+def get_verification_keys() -> list[str]:
+    """Return a list of valid keys for token verification.
+    
+    Includes the primary key and any fallback/previous keys configured
+    to support seamless key rotation without invalidating active sessions.
+    """
+    settings = get_config()
+    keys = [settings.SECRET_KEY]
+
+    # Check for a fallback key if one is defined during a rotation window
+    previous_key = getattr(settings, "SECRET_KEY_PREVIOUS", None)
+    if previous_key:
+        keys.append(previous_key)
+        
+    return keys
 
 def create_access_token(
     data: dict[str, str],
@@ -39,7 +58,8 @@ def create_access_token(
         or timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
     )
     to_encode.update({"exp": expire})
-    return jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
+
+    return jwt.encode(to_encode, get_active_secret_key(), algorithm=settings.ALGORITHM)
 
 
 async def get_current_user(
@@ -53,13 +73,21 @@ async def get_current_user(
         detail="Could not validate credentials",
         headers={"WWW-Authenticate": "Bearer"},
     )
+    payload = None
+    
+    # Attempt to decode the token using the primary key, then fallback keys
+    for secret in get_verification_keys():
+        try:
+            payload = jwt.decode(token, secret, algorithms=[settings.ALGORITHM])
+            break  # Stop trying if the signature is valid
+        except JWTError:
+            continue
+            
+    if payload is None:
+        raise credentials_exception
 
-    try:
-        payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
-        email = payload.get("sub")
-        if not isinstance(email, str):
-            raise credentials_exception
-    except JWTError:
+    email = payload.get("sub")
+    if not isinstance(email, str):
         raise credentials_exception
 
     result = await db.execute(select(Users).where(Users.email == email))

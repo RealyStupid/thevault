@@ -25,7 +25,7 @@ def configure_api_logging(*, set_default: bool = False) -> logging.Logger:
     api_logger = configure_logging(
         LoggingConfig(
             name=f"{config.APP_NAME} API",
-            directory=".logs",
+            directory=".logs/api",
             filename="general.log",
             error_filename="errors.log",
             level=level,
